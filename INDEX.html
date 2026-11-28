@@ -1,0 +1,796 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Angelus · Meet HD</title>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --card: #131c31;
+      --gold: #eab308;
+      --gold-soft: rgba(234, 179, 8, 0.16);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --ok: #22c55e;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0; min-height: 100vh;
+      background: radial-gradient(circle at top, #172544, var(--bg) 65%);
+      color: var(--text); padding: 14px;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .join-box, .left-box {
+      width: 100%; max-width: 440px; background: var(--card);
+      border: 1px solid rgba(234, 179, 8, 0.35); border-radius: 16px; padding: 22px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.45);
+    }
+    .meet-layout {
+      width: 100%; max-width: 1320px; display: grid;
+      grid-template-columns: 1fr 310px; gap: 14px; align-items: start;
+    }
+    @media (max-width: 860px) {
+      .meet-layout { grid-template-columns: 1fr; }
+    }
+    .stage-card, .side-card {
+      background: var(--card); border: 1px solid rgba(234, 179, 8, 0.3);
+      border-radius: 16px; padding: 14px; box-shadow: 0 16px 40px rgba(0,0,0,0.4);
+    }
+    .stage-header, .roster-header {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 10px; gap: 8px; flex-wrap: wrap;
+    }
+    .screen-wrap {
+      width: 100%; aspect-ratio: 16 / 9; background: #050811;
+      border-radius: 12px; border: 1px solid #243047;
+      display: flex; align-items: center; justify-content: center;
+      overflow: hidden; position: relative;
+    }
+    .screen-wrap video {
+      width: 100%; height: 100%; object-fit: contain; display: none;
+    }
+    .screen-placeholder {
+      color: var(--muted); font-size: 14px; text-align: center; padding: 20px;
+    }
+    h1 { margin: 0 0 6px; font-size: 20px; color: var(--gold); }
+    h2 { margin: 0; font-size: 15px; color: var(--gold); }
+    p { margin: 0 0 14px; color: var(--muted); font-size: 13px; line-height: 1.4; }
+    label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+    input, select {
+      width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid #293548;
+      background: #0b1120; color: var(--text); font-size: 14px; margin-bottom: 14px;
+    }
+    button {
+      width: 100%; padding: 11px 14px; border-radius: 10px; border: 0; font-weight: 700;
+      font-size: 13.5px; cursor: pointer; transition: opacity 120ms ease;
+    }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-sm { width: auto; padding: 6px 10px; font-size: 12px; }
+    .btn-xs { width: auto; padding: 3px 7px; font-size: 10.5px; border-radius: 6px; }
+    .btn-gold { background: var(--gold); color: #0b1120; }
+    .btn-mic-on { background: var(--ok); color: #052e16; }
+    .btn-mic-off { background: var(--danger); color: #ffffff; }
+    .btn-leave { background: #7f1d1d; color: #fee2e2; border: 1px solid #ef4444; }
+    .btn-share-on { background: #ea580c; color: #ffffff; }
+    .btn-mute { background: #1e293b; color: var(--text); border: 1px solid #334155; }
+    .controls-row {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 8px; margin-top: 12px;
+    }
+    .status {
+      margin-top: 10px; padding: 9px 11px; border-radius: 10px; font-size: 12px;
+      background: var(--gold-soft); color: var(--text); border: 1px solid rgba(234,179,8,0.25);
+    }
+    .tip {
+      margin-top: 8px; padding: 8px 10px; border-radius: 8px; font-size: 11px;
+      background: rgba(59,130,246,0.12); color: #cbd5e1; border: 1px solid rgba(59,130,246,0.25);
+    }
+    .meter {
+      height: 8px; border-radius: 999px; background: #0b1120; overflow: hidden; margin-top: 5px;
+    }
+    .meter > div {
+      height: 100%; width: 0%; background: linear-gradient(90deg, #22c55e, #eab308);
+      transition: width 80ms linear;
+    }
+    .roster-list {
+      display: flex; flex-direction: column; gap: 6px; max-height: 380px; overflow-y: auto;
+    }
+    .roster-item {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 7px 10px; border-radius: 8px; background: #0b1120;
+      border: 1px solid #243047; font-size: 13px; gap: 6px;
+    }
+    .roster-left {
+      display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1;
+    }
+    .roster-name {
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .roster-right {
+      display: flex; align-items: center; gap: 5px; flex-shrink: 0;
+    }
+    .dot {
+      display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
+      background: #64748b;
+    }
+    .dot.speaking { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+    .dot.muted { background: var(--danger); }
+    .pill {
+      font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px;
+      background: rgba(148,163,184,0.18); color: #cbd5e1; flex-shrink: 0;
+    }
+    .pill.muted { background: rgba(239,68,68,0.22); color: #fca5a5; }
+    .pill.live { background: rgba(34,197,94,0.22); color: #4ade80; }
+    .pill.mod { background: rgba(234,179,8,0.24); color: #facc15; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <audio id="remote-audio" autoplay playsinline></audio>
+
+  <div id="join-panel" class="join-box">
+    <h1>Angelus · Meet HD</h1>
+    <p>Inserisci il tuo nome e scegli il microfono. Entrerai con il microfono mutato di default.</p>
+
+    <div id="room-field-wrap" class="hidden">
+      <label for="room-input">Codice Stanza</label>
+      <input id="room-input" type="text" placeholder="es. angelus-123456" />
+    </div>
+
+    <label for="guest-name">Il tuo nome</label>
+    <input id="guest-name" type="text" placeholder="es. Marco" />
+
+    <label for="mic-select">Dispositivo Microfono</label>
+    <select id="mic-select">
+      <option value="">Microfono predefinito</option>
+    </select>
+
+    <button id="btn-join" class="btn-gold">Entra nel Meet</button>
+    <div id="join-status" class="status">Pronto per accedere al microfono.</div>
+  </div>
+
+  <div id="left-panel" class="left-box hidden" style="text-align:center;">
+    <h1>Sei uscito dal Meet</h1>
+    <p id="left-reason">Hai lasciato la stanza. Puoi chiudere questa pagina oppure rientrare quando vuoi.</p>
+    <button id="btn-reenter" class="btn-gold">Rientra nel Meet</button>
+  </div>
+
+  <div id="live-panel" class="meet-layout hidden">
+    <div class="stage-card">
+      <div class="stage-header">
+        <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+          <h1 id="stage-title" style="margin:0; font-size:17px;">Angelus · Condivisione Schermo</h1>
+          <span id="role-badge" class="pill mod hidden">MODERATORE</span>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button id="btn-fullscreen" class="btn-mute btn-sm">Schermo intero</button>
+          <button id="btn-leave-top" class="btn-leave btn-sm">Esci dal Meet</button>
+        </div>
+      </div>
+
+      <div class="screen-wrap" id="screen-wrap">
+        <video id="screen-video" autoplay playsinline muted></video>
+        <div id="screen-placeholder" class="screen-placeholder">
+          Nessuno sta condividendo lo schermo in questo momento.<br/>
+          Quando la regia o un moderatore condivide lo schermo, apparirà qui.
+        </div>
+      </div>
+
+      <div style="margin-top:10px;">
+        <label style="margin-bottom:4px;">Livello del tuo microfono</label>
+        <div class="meter"><div id="mic-bar"></div></div>
+      </div>
+
+      <div class="controls-row">
+        <button id="btn-toggle-mic" class="btn-mic-off">Microfono MUTATO (clicca per attivare)</button>
+        <button id="btn-share-screen" class="btn-mute hidden">Condividi Schermo</button>
+        <button id="btn-change-mic" class="btn-mute">Cambia Microfono</button>
+      </div>
+      <button id="btn-reconnect" class="btn-gold hidden" style="margin-top:8px;">Riconnetti subito</button>
+
+      <div id="status-box" class="status">Connessione WebRTC HD in corso...</div>
+      <div id="mod-tip" class="tip hidden">
+        <strong>Moderatore:</strong> quando premi <strong>Condividi Schermo</strong> spunta <strong>"Condividi anche l'audio"</strong> per trasmettere slide PowerPoint o canzoni insieme alla tua voce. Puoi mutare gli altri partecipanti dalla lista a destra.
+      </div>
+    </div>
+
+    <div class="side-card">
+      <div class="roster-header">
+        <h2>Partecipanti (<span id="roster-count">1</span>)</h2>
+        <button id="btn-mod-mute-all" class="btn-mute btn-xs hidden">Muta Tutti</button>
+      </div>
+      <div id="roster-list" class="roster-list">
+        <div class="roster-item">
+          <span class="roster-left"><span class="dot speaking"></span><span class="roster-name">Regia Angelus</span></span>
+          <span class="roster-right"><span class="pill live">REGIA</span></span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const ICE_SERVERS = [
+      { urls: "stun:stun.l.google.com:19302" },
+      { urls: "stun:stun1.l.google.com:19302" },
+      { urls: "stun:stun2.l.google.com:19302" },
+      { urls: "stun:stun3.l.google.com:19302" },
+      { urls: "stun:stun4.l.google.com:19302" }
+    ];
+
+    function enhanceOpusSdp(sdp) {
+      try {
+        const m = sdp.match(/a=rtpmap:(\d+)\s+opus\/48000\/2/i);
+        if (!m) return sdp;
+        const pt = m[1];
+        const re = new RegExp(`a=fmtp:${pt} ([^\\r\\n]+)`, "i");
+        if (re.test(sdp)) {
+          return sdp.replace(re, (_, params) => {
+            let next = params;
+            if (!/useinbandfec=/i.test(next)) next += ";useinbandfec=1";
+            if (!/usedtx=/i.test(next)) next += ";usedtx=1";
+            if (!/stereo=/i.test(next)) next += ";stereo=1;sprop-stereo=1";
+            if (!/maxaveragebitrate=/i.test(next)) next += ";maxaveragebitrate=96000";
+            return `a=fmtp:${pt} ${next}`;
+          });
+        }
+      } catch {}
+      return sdp;
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    const urlRoom = (params.get("room") || "").trim();
+
+    const roomFieldWrap = document.getElementById("room-field-wrap");
+    const roomInput = document.getElementById("room-input");
+    const nameInput = document.getElementById("guest-name");
+    const micSelect = document.getElementById("mic-select");
+    const joinPanel = document.getElementById("join-panel");
+    const leftPanel = document.getElementById("left-panel");
+    const leftReason = document.getElementById("left-reason");
+    const livePanel = document.getElementById("live-panel");
+    const stageTitle = document.getElementById("stage-title");
+    const roleBadge = document.getElementById("role-badge");
+    const modTip = document.getElementById("mod-tip");
+    const btnJoin = document.getElementById("btn-join");
+    const btnReenter = document.getElementById("btn-reenter");
+    const btnToggle = document.getElementById("btn-toggle-mic");
+    const btnShareScreen = document.getElementById("btn-share-screen");
+    const btnModMuteAll = document.getElementById("btn-mod-mute-all");
+    const btnChangeMic = document.getElementById("btn-change-mic");
+    const btnLeaveTop = document.getElementById("btn-leave-top");
+    const btnReconnect = document.getElementById("btn-reconnect");
+    const btnFullscreen = document.getElementById("btn-fullscreen");
+    const joinStatus = document.getElementById("join-status");
+    const statusBox = document.getElementById("status-box");
+    const micBar = document.getElementById("mic-bar");
+    const remoteAudio = document.getElementById("remote-audio");
+    const screenVideo = document.getElementById("screen-video");
+    const screenWrap = document.getElementById("screen-wrap");
+    const screenPlaceholder = document.getElementById("screen-placeholder");
+    const rosterList = document.getElementById("roster-list");
+    const rosterCount = document.getElementById("roster-count");
+
+    if (!urlRoom) {
+      roomFieldWrap.classList.remove("hidden");
+    } else {
+      roomInput.value = urlRoom;
+    }
+
+    let hostRoomId = urlRoom;
+    let peer = null;
+    let dataConn = null;
+    let audioCall = null;
+    let screenCall = null;
+    let micStream = null;
+    let screenStream = null;
+    let remoteVideoStream = null;
+
+    let meterCtx = null;
+    let meterTimer = null;
+
+    let selfMuted = true;
+    let myPeerId = null;
+    let isModerator = false;
+    let isSharingMyScreen = false;
+    let rawEnteredName = "";
+    let userLeft = false;
+    let roomClosedByHost = false;
+    let reconnectTimer = null;
+
+    const canDisplayShare = Boolean(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
+
+    function applyRoleUi() {
+      if (isModerator) {
+        roleBadge.classList.remove("hidden");
+        modTip.classList.remove("hidden");
+        btnModMuteAll.classList.remove("hidden");
+        if (canDisplayShare) btnShareScreen.classList.remove("hidden");
+      } else {
+        roleBadge.classList.add("hidden");
+        modTip.classList.add("hidden");
+        btnModMuteAll.classList.add("hidden");
+        btnShareScreen.classList.add("hidden");
+      }
+    }
+
+    function updateMicButton(customMessage) {
+      btnToggle.disabled = false;
+      if (micStream) {
+        micStream.getAudioTracks().forEach((t) => { t.enabled = !selfMuted; });
+      }
+      if (selfMuted) {
+        btnToggle.className = "btn-mic-off";
+        btnToggle.textContent = "Microfono MUTATO (clicca per attivare)";
+        micBar.style.width = "0%";
+        statusBox.textContent = customMessage || "Microfono MUTATO — clicca il tasto rosso per parlare.";
+      } else {
+        btnToggle.className = "btn-mic-on";
+        btnToggle.textContent = "Microfono ATTIVO (clicca per mutare)";
+        statusBox.textContent = customMessage || "Microfono ATTIVO — audio WebRTC HD in corso.";
+      }
+    }
+
+    function updateShareButton() {
+      if (isSharingMyScreen) {
+        btnShareScreen.className = "btn-share-on";
+        btnShareScreen.textContent = "Stop Condivisione Schermo";
+      } else {
+        btnShareScreen.className = "btn-mute";
+        btnShareScreen.textContent = "Condividi Schermo";
+      }
+    }
+
+    function showScreenVideo(stream) {
+      if (!stream) {
+        screenVideo.style.display = "none";
+        screenVideo.srcObject = null;
+        screenPlaceholder.style.display = "block";
+        return;
+      }
+      if (screenVideo.srcObject !== stream) {
+        screenVideo.srcObject = stream;
+      }
+      screenVideo.style.display = "block";
+      screenPlaceholder.style.display = "none";
+      screenVideo.play().catch(() => {});
+    }
+
+    function renderRoster(data) {
+      const guests = Array.isArray(data.guests) ? data.guests : [];
+      rosterCount.textContent = String(guests.length + 1);
+
+      stageTitle.textContent = data.sharerLabel
+        ? `Angelus · ${data.sharerLabel}`
+        : "Angelus · Condivisione Schermo";
+
+      if (isSharingMyScreen && screenStream) {
+        showScreenVideo(screenStream);
+      } else if (data.screenSharing && remoteVideoStream) {
+        showScreenVideo(remoteVideoStream);
+      } else {
+        showScreenVideo(null);
+      }
+
+      rosterList.innerHTML = "";
+      const regiaRow = document.createElement("div");
+      regiaRow.className = "roster-item";
+      regiaRow.innerHTML = `<span class="roster-left"><span class="dot speaking"></span><span class="roster-name">Regia Angelus</span></span><span class="roster-right"><span class="pill live">REGIA</span></span>`;
+      rosterList.appendChild(regiaRow);
+
+      guests.forEach((g) => {
+        const row = document.createElement("div");
+        row.className = "roster-item";
+
+        const left = document.createElement("span");
+        left.className = "roster-left";
+        const dot = document.createElement("span");
+        dot.className = "dot" + (g.muted ? " muted" : (g.speaking ? " speaking" : ""));
+        left.appendChild(dot);
+
+        const nameEl = document.createElement("span");
+        nameEl.className = "roster-name";
+        const suffix = g.id === myPeerId ? " (Tu)" : "";
+        const shareTag = g.sharing ? " · Schermo" : "";
+        nameEl.textContent = (g.name || "Ospite") + suffix + shareTag;
+        left.appendChild(nameEl);
+
+        const right = document.createElement("span");
+        right.className = "roster-right";
+
+        if (g.isMod) {
+          const modPill = document.createElement("span");
+          modPill.className = "pill mod";
+          modPill.textContent = "MOD";
+          right.appendChild(modPill);
+        }
+
+        if (isModerator && g.id !== myPeerId && !g.muted) {
+          const muteBtn = document.createElement("button");
+          muteBtn.type = "button";
+          muteBtn.className = "btn-mute btn-xs";
+          muteBtn.textContent = "Muta";
+          muteBtn.addEventListener("click", () => {
+            if (dataConn && dataConn.open) {
+              dataConn.send({ type: "modMute", targetId: g.id });
+            }
+          });
+          right.appendChild(muteBtn);
+        } else {
+          const pill = document.createElement("span");
+          pill.className = "pill" + (g.muted ? " muted" : " live");
+          pill.textContent = g.muted ? "MUTO" : "ATTIVO";
+          right.appendChild(pill);
+        }
+
+        row.appendChild(left);
+        row.appendChild(right);
+        rosterList.appendChild(row);
+      });
+    }
+
+    async function loadMics() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        joinStatus.textContent = "Microfono non accessibile: apri questa pagina in HTTPS.";
+        return;
+      }
+      try {
+        const tmp = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const inputs = devices.filter((d) => d.kind === "audioinput");
+        micSelect.innerHTML = "";
+        inputs.forEach((d, idx) => {
+          const opt = document.createElement("option");
+          opt.value = d.deviceId;
+          opt.textContent = d.label || `Microfono ${idx + 1}`;
+          micSelect.appendChild(opt);
+        });
+        tmp.getTracks().forEach((t) => t.stop());
+      } catch {
+        joinStatus.textContent = "Permesso microfono negato o nessun microfono trovato.";
+      }
+    }
+
+    function stopMicMeter() {
+      if (meterTimer) { clearInterval(meterTimer); meterTimer = null; }
+      if (meterCtx) { meterCtx.close().catch(() => {}); meterCtx = null; }
+      micBar.style.width = "0%";
+    }
+
+    async function startMicrophone(deviceId) {
+      stopMicMeter();
+      if (micStream) {
+        micStream.getTracks().forEach((t) => t.stop());
+        micStream = null;
+      }
+
+      const audioConstraints = {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true
+      };
+      if (deviceId) {
+        audioConstraints.deviceId = { exact: deviceId };
+      }
+
+      micStream = await navigator.mediaDevices.getUserMedia({
+        audio: audioConstraints,
+        video: false
+      });
+      micStream.getAudioTracks().forEach((t) => { t.enabled = !selfMuted; });
+
+      try {
+        meterCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const src = meterCtx.createMediaStreamSource(micStream);
+        const analyser = meterCtx.createAnalyser();
+        analyser.fftSize = 256;
+        src.connect(analyser);
+        const buf = new Float32Array(analyser.fftSize);
+        meterTimer = setInterval(() => {
+          if (selfMuted) {
+            micBar.style.width = "0%";
+            return;
+          }
+          analyser.getFloatTimeDomainData(buf);
+          let sumSq = 0;
+          for (let i = 0; i < buf.length; i++) sumSq += buf[i] * buf[i];
+          const rms = Math.min(1, Math.sqrt(sumSq / buf.length) * 4.5);
+          micBar.style.width = `${Math.round(rms * 100)}%`;
+        }, 90);
+      } catch {}
+    }
+
+    function stopScreenShare(notifyHost) {
+      if (screenCall) {
+        try { screenCall.close(); } catch {}
+        screenCall = null;
+      }
+      if (screenStream) {
+        screenStream.getTracks().forEach((t) => t.stop());
+        screenStream = null;
+      }
+      const wasSharing = isSharingMyScreen;
+      isSharingMyScreen = false;
+      updateShareButton();
+
+      if (remoteVideoStream) {
+        showScreenVideo(null);
+      }
+      if (notifyHost && wasSharing && dataConn && dataConn.open) {
+        dataConn.send({ type: "guestShare", sharing: false });
+      }
+    }
+
+    async function startModeratorScreenShare() {
+      if (!isModerator || !canDisplayShare || !peer || !hostRoomId) return;
+      stopScreenShare(true);
+
+      try {
+        screenStream = await navigator.mediaDevices.getDisplayMedia({
+          video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 15, max: 30 } },
+          audio: {
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false
+          }
+        });
+      } catch {
+        statusBox.textContent = "Condivisione schermo annullata.";
+        return;
+      }
+
+      const vTrack = screenStream.getVideoTracks()[0];
+      if (!vTrack) {
+        stopScreenShare(false);
+        return;
+      }
+      vTrack.onended = () => {
+        stopScreenShare(true);
+        statusBox.textContent = "Condivisione schermo interrotta.";
+      };
+
+      const hasAudio = screenStream.getAudioTracks().length > 0;
+      screenCall = peer.call(hostRoomId, screenStream, {
+        metadata: { kind: "screen" },
+        sdpTransform: enhanceOpusSdp
+      });
+
+      isSharingMyScreen = true;
+      updateShareButton();
+      showScreenVideo(screenStream);
+
+      statusBox.textContent = hasAudio
+        ? "Schermo + Audio PC in trasmissione WebRTC HD (la tua voce passa regolarmente se attivi il microfono)."
+        : "Schermo in trasmissione WebRTC HD (per includere audio PC/canzoni, spunta 'Condividi audio' nel browser).";
+    }
+
+    function teardownPeer() {
+      stopScreenShare(false);
+      if (audioCall) { try { audioCall.close(); } catch {} audioCall = null; }
+      if (dataConn) { try { dataConn.close(); } catch {} dataConn = null; }
+      if (peer) { try { peer.destroy(); } catch {} peer = null; }
+      remoteVideoStream = null;
+      remoteAudio.srcObject = null;
+      showScreenVideo(null);
+    }
+
+    function scheduleReconnect() {
+      if (userLeft || roomClosedByHost || reconnectTimer) return;
+      btnReconnect.classList.remove("hidden");
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        if (!userLeft && !roomClosedByHost) {
+          connectToRoom(true);
+        }
+      }, 2800);
+    }
+
+    function connectToRoom(isReconnect) {
+      if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+      teardownPeer();
+      btnReconnect.classList.add("hidden");
+
+      peer = new Peer(undefined, {
+        debug: 0,
+        config: { iceServers: ICE_SERVERS }
+      });
+
+      peer.on("open", (id) => {
+        myPeerId = id;
+        dataConn = peer.connect(hostRoomId, { reliable: true });
+
+        dataConn.on("open", () => {
+          roomClosedByHost = false;
+          if (!isReconnect) {
+            selfMuted = true;
+          }
+          dataConn.send({ type: "hello", name: rawEnteredName, selfMuted });
+          if (isReconnect && !selfMuted) {
+            dataConn.send({ type: "mute", selfMuted: false });
+          }
+
+          audioCall = peer.call(hostRoomId, micStream, {
+            metadata: { kind: "audio" },
+            sdpTransform: enhanceOpusSdp
+          });
+
+          audioCall.on("stream", (remoteStream) => {
+            const aTracks = remoteStream.getAudioTracks();
+            if (aTracks.length > 0) {
+              remoteAudio.srcObject = new MediaStream(aTracks);
+              remoteAudio.play().catch(() => {});
+            }
+            const vTracks = remoteStream.getVideoTracks();
+            if (vTracks.length > 0) {
+              remoteVideoStream = new MediaStream(vTracks);
+            }
+          });
+
+          audioCall.on("close", () => {
+            if (!userLeft && !roomClosedByHost) {
+              statusBox.textContent = "Audio WebRTC interrotto — riconnessione in corso...";
+              scheduleReconnect();
+            }
+          });
+
+          joinPanel.classList.add("hidden");
+          leftPanel.classList.add("hidden");
+          livePanel.classList.remove("hidden");
+          updateMicButton();
+          updateShareButton();
+        });
+
+        dataConn.on("data", (data) => {
+          if (!data || typeof data !== "object") return;
+          if (data.type === "welcome") {
+            myPeerId = data.peerId || myPeerId;
+            isModerator = Boolean(data.isMod);
+            applyRoleUi();
+          } else if (data.type === "setMuted") {
+            selfMuted = Boolean(data.muted);
+            updateMicButton(
+              selfMuted
+                ? "Il tuo microfono è stato mutato. Premi il tasto rosso quando vuoi riattivarlo."
+                : "La regia ha riattivato il tuo microfono."
+            );
+          } else if (data.type === "stopGuestShare") {
+            stopScreenShare(false);
+            statusBox.textContent = "La regia ha terminato la tua condivisione.";
+          } else if (data.type === "roomClosed") {
+            roomClosedByHost = true;
+            teardownPeer();
+            stopMicMeter();
+            if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
+            livePanel.classList.add("hidden");
+            leftReason.textContent = "La regia ha chiuso il Meet.";
+            leftPanel.classList.remove("hidden");
+          } else if (data.type === "roster") {
+            renderRoster(data);
+          }
+        });
+
+        dataConn.on("close", () => {
+          if (!userLeft && !roomClosedByHost) {
+            statusBox.textContent = "Connessione alla stanza persa — riconnessione automatica...";
+            scheduleReconnect();
+          }
+        });
+      });
+
+      peer.on("error", (err) => {
+        if (userLeft || roomClosedByHost) return;
+        if (err && err.type === "peer-unavailable") {
+          joinStatus.textContent = "La stanza non è ancora aperta dalla Regia. Riprova tra qualche secondo.";
+          statusBox.textContent = "In attesa che la Regia apra la stanza...";
+          btnJoin.disabled = false;
+          scheduleReconnect();
+        } else {
+          statusBox.textContent = "Riconnessione WebRTC in corso...";
+          scheduleReconnect();
+        }
+      });
+    }
+
+    function leaveMeet() {
+      userLeft = true;
+      if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+      if (dataConn && dataConn.open) {
+        try { dataConn.send({ type: "leave" }); } catch {}
+      }
+      teardownPeer();
+      stopMicMeter();
+      if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
+      livePanel.classList.add("hidden");
+      joinPanel.classList.add("hidden");
+      leftReason.textContent = "Hai lasciato il Meet. Puoi chiudere la scheda oppure rientrare.";
+      leftPanel.classList.remove("hidden");
+    }
+
+    btnJoin.addEventListener("click", async () => {
+      hostRoomId = (urlRoom || roomInput.value || "").trim();
+      if (!hostRoomId) {
+        joinStatus.textContent = "Inserisci il codice stanza o apri il link completo inviato dalla regia.";
+        return;
+      }
+
+      userLeft = false;
+      roomClosedByHost = false;
+      selfMuted = true;
+      rawEnteredName = (nameInput.value || "").trim();
+      btnJoin.disabled = true;
+      joinStatus.textContent = "Connessione alla stanza WebRTC HD in corso...";
+
+      remoteAudio.play().catch(() => {});
+
+      try {
+        await startMicrophone(micSelect.value || "");
+      } catch {
+        btnJoin.disabled = false;
+        joinStatus.textContent = "Impossibile aprire il microfono scelto: controlla i permessi del browser.";
+        return;
+      }
+
+      connectToRoom(false);
+    });
+
+    btnReenter.addEventListener("click", async () => {
+      userLeft = false;
+      roomClosedByHost = false;
+      btnJoin.disabled = false;
+      leftPanel.classList.add("hidden");
+      joinPanel.classList.remove("hidden");
+      await loadMics();
+    });
+
+    btnReconnect.addEventListener("click", () => {
+      remoteAudio.play().catch(() => {});
+      connectToRoom(true);
+    });
+
+    btnToggle.addEventListener("click", () => {
+      selfMuted = !selfMuted;
+      if (dataConn && dataConn.open) {
+        dataConn.send({ type: "mute", selfMuted });
+      }
+      updateMicButton();
+    });
+
+    btnShareScreen.addEventListener("click", () => {
+      if (!isModerator) return;
+      if (isSharingMyScreen) {
+        stopScreenShare(true);
+        statusBox.textContent = "Condivisione schermo interrotta.";
+      } else {
+        startModeratorScreenShare();
+      }
+    });
+
+    btnModMuteAll.addEventListener("click", () => {
+      if (!isModerator || !dataConn || !dataConn.open) return;
+      dataConn.send({ type: "modMuteAll" });
+      statusBox.textContent = "Tutti gli altri partecipanti sono stati mutati.";
+    });
+
+    btnLeaveTop.addEventListener("click", leaveMeet);
+
+    btnChangeMic.addEventListener("click", async () => {
+      await loadMics();
+      btnJoin.disabled = false;
+      joinPanel.classList.remove("hidden");
+      livePanel.classList.add("hidden");
+    });
+
+    btnFullscreen.addEventListener("click", () => {
+      if (document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      } else {
+        screenWrap.requestFullscreen?.().catch(() => {});
+      }
+    });
+
+    loadMics();
+  </script>
+</body>
+</html>
