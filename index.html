@@ -93,7 +93,7 @@
     }
     .meter > div {
       height: 100%; width: 0%; background: linear-gradient(90deg, #22c55e, #eab308);
-      transition: width 80ms linear;
+      transition: width 90ms linear;
     }
     .roster-list {
       display: flex; flex-direction: column; gap: 6px; max-height: 380px; overflow-y: auto;
@@ -129,7 +129,9 @@
   </style>
 </head>
 <body>
-  <audio id="remote-audio" autoplay playsinline></audio>
+  <!-- Due player nativi separati: Traccia 1 = Regia diretta AEC3, Traccia 2 = Altri ospiti / Slide -->
+  <audio id="remote-audio-0" autoplay playsinline></audio>
+  <audio id="remote-audio-1" autoplay playsinline></audio>
 
   <div id="join-panel" class="join-box">
     <h1>Angelus · Meet HD</h1>
@@ -220,7 +222,7 @@
       { urls: "stun:stun4.l.google.com:19302" }
     ];
 
-    // Profilo Opus 48 kHz pulito stile Google Meet (niente DTX che taglia le sillabe)
+    // Profilo Opus nativo del browser con FEC anti-perdita pacchetti (niente DTX)
     function enhanceOpusSdp(sdp, isMusic) {
       try {
         const m = sdp.match(/a=rtpmap:(\d+)\s+opus\/48000\/2/i);
@@ -232,24 +234,14 @@
             const parts = params
               .split(";")
               .map((p) => p.trim())
-              .filter(
-                (p) =>
-                  p.length > 0 &&
-                  !/^usedtx=/i.test(p) &&
-                  !/^stereo=/i.test(p) &&
-                  !/^sprop-stereo=/i.test(p) &&
-                  !/^maxaveragebitrate=/i.test(p)
-              );
+              .filter((p) => p.length > 0 && !/^usedtx=/i.test(p));
             if (!parts.some((p) => /^useinbandfec=/i.test(p))) {
               parts.push("useinbandfec=1");
             }
-            if (!parts.some((p) => /^minptime=/i.test(p))) {
-              parts.push("minptime=10");
-            }
             if (isMusic) {
-              parts.push("stereo=1", "sprop-stereo=1", "maxaveragebitrate=128000");
-            } else {
-              parts.push("maxaveragebitrate=64000");
+              if (!parts.some((p) => /^stereo=/i.test(p))) parts.push("stereo=1");
+              if (!parts.some((p) => /^sprop-stereo=/i.test(p))) parts.push("sprop-stereo=1");
+              if (!parts.some((p) => /^maxaveragebitrate=/i.test(p))) parts.push("maxaveragebitrate=128000");
             }
             return `a=fmtp:${pt} ${parts.join(";")}`;
           });
@@ -284,7 +276,13 @@
     const joinStatus = document.getElementById("join-status");
     const statusBox = document.getElementById("status-box");
     const micBar = document.getElementById("mic-bar");
-    const remoteAudio = document.getElementById("remote-audio");
+    const remoteAudioSlots = [
+      document.getElementById("remote-audio-0"),
+      document.getElementById("remote-audio-1")
+    ];
+    const remoteSlotTrackIds = ["", ""];
+    const extraAudioEls = new Map();
+
     const screenVideo = document.getElementById("screen-video");
     const screenWrap = document.getElementById("screen-wrap");
     const screenPlaceholder = document.getElementById("screen-placeholder");
@@ -306,8 +304,9 @@
     let screenStream = null;
     let remoteVideoStream = null;
 
-    let meterCtx = null;
-    let meterTimer = null;
+    // VU-meter basato SOLO su WebRTC getStats() (nessun AudioContext -> anti-eco hardware 100% attivo)
+    let statsTimer = null;
+    let statsBusy = false;
 
     // Chiunque entra è MUTATO di default
     let selfMuted = true;
@@ -320,6 +319,88 @@
     let reconnectTimer = null;
 
     const canDisplayShare = Boolean(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
+
+    function clearRemoteAudioPlayers() {
+      for (let i = 0; i < remoteAudioSlots.length; i++) {
+        remoteAudioSlots[i].srcObject = null;
+        remoteSlotTrackIds[i] = "";
+      }
+      for (const el of extraAudioEls.values()) {
+        el.srcObject = null;
+        el.remove();
+      }
+      extraAudioEls.clear();
+    }
+
+    function syncRemoteAudioTracks(remoteStream) {
+      const aTracks = remoteStream.getAudioTracks();
+      aTracks.forEach((track, idx) => {
+        if (idx < remoteAudioSlots.length) {
+          if (remoteSlotTrackIds[idx] === track.id) return;
+          remoteSlotTrackIds[idx] = track.id;
+          const el = remoteAudioSlots[idx];
+          el.srcObject = new MediaStream([track]);
+          el.play().catch(() => {});
+        } else {
+          if (extraAudioEls.has(track.id)) return;
+          const el = document.createElement("audio");
+          el.autoplay = true;
+          el.playsInline = true;
+          el.srcObject = new MediaStream([track]);
+          document.body.appendChild(el);
+          extraAudioEls.set(track.id, el);
+          el.play().catch(() => {});
+          track.onended = () => {
+            const old = extraAudioEls.get(track.id);
+            if (old) {
+              old.srcObject = null;
+              old.remove();
+              extraAudioEls.delete(track.id);
+            }
+          };
+        }
+      });
+    }
+
+    function stopMicStatsMeter() {
+      if (statsTimer) {
+        clearInterval(statsTimer);
+        statsTimer = null;
+      }
+      statsBusy = false;
+      micBar.style.width = "0%";
+    }
+
+    function startMicStatsMeter() {
+      stopMicStatsMeter();
+      statsTimer = setInterval(async () => {
+        if (selfMuted || !audioCall || !audioCall.peerConnection) {
+          micBar.style.width = "0%";
+          return;
+        }
+        if (statsBusy) return;
+        statsBusy = true;
+        try {
+          const stats = await audioCall.peerConnection.getStats();
+          let level = 0;
+          stats.forEach((report) => {
+            if (
+              report.type === "media-source" &&
+              report.kind === "audio" &&
+              typeof report.audioLevel === "number"
+            ) {
+              level = Math.max(level, report.audioLevel);
+            }
+          });
+          const pct = Math.min(100, Math.round(Math.sqrt(level) * 115));
+          micBar.style.width = `${pct}%`;
+        } catch {
+          // ignora
+        } finally {
+          statsBusy = false;
+        }
+      }, 140);
+    }
 
     function applyRoleUi() {
       if (isModerator) {
@@ -472,14 +553,7 @@
       }
     }
 
-    function stopMicMeter() {
-      if (meterTimer) { clearInterval(meterTimer); meterTimer = null; }
-      if (meterCtx) { meterCtx.close().catch(() => {}); meterCtx = null; }
-      micBar.style.width = "0%";
-    }
-
     async function startMicrophone(deviceId) {
-      stopMicMeter();
       if (micStream) {
         micStream.getTracks().forEach((t) => t.stop());
         micStream = null;
@@ -488,9 +562,7 @@
       const audioConstraints = {
         echoCancellation: true,
         noiseSuppression: true,
-        autoGainControl: true,
-        channelCount: { ideal: 1 },
-        sampleRate: { ideal: 48000 }
+        autoGainControl: true
       };
       if (deviceId) {
         audioConstraints.deviceId = { exact: deviceId };
@@ -501,26 +573,6 @@
         video: false
       });
       micStream.getAudioTracks().forEach((t) => { t.enabled = !selfMuted; });
-
-      try {
-        meterCtx = new (window.AudioContext || window.webkitAudioContext)();
-        const src = meterCtx.createMediaStreamSource(micStream);
-        const analyser = meterCtx.createAnalyser();
-        analyser.fftSize = 256;
-        src.connect(analyser);
-        const buf = new Float32Array(analyser.fftSize);
-        meterTimer = setInterval(() => {
-          if (selfMuted) {
-            micBar.style.width = "0%";
-            return;
-          }
-          analyser.getFloatTimeDomainData(buf);
-          let sumSq = 0;
-          for (let i = 0; i < buf.length; i++) sumSq += buf[i] * buf[i];
-          const rms = Math.min(1, Math.sqrt(sumSq / buf.length) * 4.5);
-          micBar.style.width = `${Math.round(rms * 100)}%`;
-        }, 90);
-      } catch {}
     }
 
     function stopScreenShare(notifyHost) {
@@ -589,11 +641,12 @@
 
     function teardownPeer() {
       stopScreenShare(false);
+      stopMicStatsMeter();
       if (audioCall) { try { audioCall.close(); } catch {} audioCall = null; }
       if (dataConn) { try { dataConn.close(); } catch {} dataConn = null; }
       if (peer) { try { peer.destroy(); } catch {} peer = null; }
       remoteVideoStream = null;
-      remoteAudio.srcObject = null;
+      clearRemoteAudioPlayers();
       showScreenVideo(null);
     }
 
@@ -638,11 +691,14 @@
           });
 
           audioCall.on("stream", (remoteStream) => {
-            const aTracks = remoteStream.getAudioTracks();
-            if (aTracks.length > 0) {
-              remoteAudio.srcObject = new MediaStream(aTracks);
-              remoteAudio.play().catch(() => {});
-            }
+            syncRemoteAudioTracks(remoteStream);
+            remoteStream.onaddtrack = () => {
+              syncRemoteAudioTracks(remoteStream);
+              const vTracks = remoteStream.getVideoTracks();
+              if (vTracks.length > 0) {
+                remoteVideoStream = new MediaStream(vTracks);
+              }
+            };
             const vTracks = remoteStream.getVideoTracks();
             if (vTracks.length > 0) {
               remoteVideoStream = new MediaStream(vTracks);
@@ -655,6 +711,8 @@
               scheduleReconnect();
             }
           });
+
+          startMicStatsMeter();
 
           joinPanel.classList.add("hidden");
           leftPanel.classList.add("hidden");
@@ -682,7 +740,6 @@
           } else if (data.type === "roomClosed") {
             roomClosedByHost = true;
             teardownPeer();
-            stopMicMeter();
             if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
             livePanel.classList.add("hidden");
             leftReason.textContent = "La regia ha chiuso il Meet.";
@@ -721,7 +778,6 @@
         try { dataConn.send({ type: "leave" }); } catch {}
       }
       teardownPeer();
-      stopMicMeter();
       if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
       livePanel.classList.add("hidden");
       joinPanel.classList.add("hidden");
@@ -743,7 +799,8 @@
       btnJoin.disabled = true;
       joinStatus.textContent = "Connessione alla stanza WebRTC HD in corso...";
 
-      remoteAudio.play().catch(() => {});
+      // Sblocca entrambi i player audio nativi al tocco dell'utente (Safari/Chrome mobile)
+      remoteAudioSlots.forEach((el) => el.play().catch(() => {}));
 
       try {
         await startMicrophone(micSelect.value || "");
@@ -766,7 +823,7 @@
     });
 
     btnReconnect.addEventListener("click", () => {
-      remoteAudio.play().catch(() => {});
+      remoteAudioSlots.forEach((el) => el.play().catch(() => {}));
       connectToRoom(true);
     });
 
