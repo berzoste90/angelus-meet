@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Angelus · Meet HD</title>
+  <title>Angelus · Meet HD v2.2</title>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <style>
     :root {
@@ -129,12 +129,10 @@
   </style>
 </head>
 <body>
-  <!-- Due player nativi separati: Traccia 1 = Regia diretta AEC3, Traccia 2 = Altri ospiti / Slide -->
-  <audio id="remote-audio-0" autoplay playsinline></audio>
-  <audio id="remote-audio-1" autoplay playsinline></audio>
+  <audio id="remote-audio" autoplay playsinline></audio>
 
   <div id="join-panel" class="join-box">
-    <h1>Angelus · Meet HD</h1>
+    <h1>Angelus · Meet HD <span style="font-size:12px; opacity:0.7;">v2.2</span></h1>
     <p>Inserisci il tuo nome e scegli il microfono. Entrerai con il microfono mutato di default.</p>
 
     <div id="room-field-wrap" class="hidden">
@@ -222,7 +220,20 @@
       { urls: "stun:stun4.l.google.com:19302" }
     ];
 
-    // Profilo Opus nativo del browser con FEC anti-perdita pacchetti (niente DTX)
+    // ID univoco per scheda: impedisce qualsiasi duplicato in lista in caso di riconnessione
+    const CLIENT_ID = (() => {
+      try {
+        let id = sessionStorage.getItem("angelus_client_id");
+        if (!id) {
+          id = "c-" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+          sessionStorage.setItem("angelus_client_id", id);
+        }
+        return id;
+      } catch {
+        return "c-" + Math.random().toString(36).slice(2, 10);
+      }
+    })();
+
     function enhanceOpusSdp(sdp, isMusic) {
       try {
         const m = sdp.match(/a=rtpmap:(\d+)\s+opus\/48000\/2/i);
@@ -276,13 +287,7 @@
     const joinStatus = document.getElementById("join-status");
     const statusBox = document.getElementById("status-box");
     const micBar = document.getElementById("mic-bar");
-    const remoteAudioSlots = [
-      document.getElementById("remote-audio-0"),
-      document.getElementById("remote-audio-1")
-    ];
-    const remoteSlotTrackIds = ["", ""];
-    const extraAudioEls = new Map();
-
+    const remoteAudio = document.getElementById("remote-audio");
     const screenVideo = document.getElementById("screen-video");
     const screenWrap = document.getElementById("screen-wrap");
     const screenPlaceholder = document.getElementById("screen-placeholder");
@@ -300,15 +305,17 @@
     let dataConn = null;
     let audioCall = null;
     let screenCall = null;
+    let stageVideoCall = null;
     let micStream = null;
     let screenStream = null;
     let remoteVideoStream = null;
 
-    // VU-meter basato SOLO su WebRTC getStats() (nessun AudioContext -> anti-eco hardware 100% attivo)
+    // Contatore di generazione: impedisce che una vecchia connessione chiusa inneschi riconnessioni
+    let connectionGen = 0;
+
     let statsTimer = null;
     let statsBusy = false;
 
-    // Chiunque entra è MUTATO di default
     let selfMuted = true;
     let myPeerId = null;
     let isModerator = false;
@@ -317,50 +324,9 @@
     let userLeft = false;
     let roomClosedByHost = false;
     let reconnectTimer = null;
+    let reconnectAttempt = 0;
 
     const canDisplayShare = Boolean(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
-
-    function clearRemoteAudioPlayers() {
-      for (let i = 0; i < remoteAudioSlots.length; i++) {
-        remoteAudioSlots[i].srcObject = null;
-        remoteSlotTrackIds[i] = "";
-      }
-      for (const el of extraAudioEls.values()) {
-        el.srcObject = null;
-        el.remove();
-      }
-      extraAudioEls.clear();
-    }
-
-    function syncRemoteAudioTracks(remoteStream) {
-      const aTracks = remoteStream.getAudioTracks();
-      aTracks.forEach((track, idx) => {
-        if (idx < remoteAudioSlots.length) {
-          if (remoteSlotTrackIds[idx] === track.id) return;
-          remoteSlotTrackIds[idx] = track.id;
-          const el = remoteAudioSlots[idx];
-          el.srcObject = new MediaStream([track]);
-          el.play().catch(() => {});
-        } else {
-          if (extraAudioEls.has(track.id)) return;
-          const el = document.createElement("audio");
-          el.autoplay = true;
-          el.playsInline = true;
-          el.srcObject = new MediaStream([track]);
-          document.body.appendChild(el);
-          extraAudioEls.set(track.id, el);
-          el.play().catch(() => {});
-          track.onended = () => {
-            const old = extraAudioEls.get(track.id);
-            if (old) {
-              old.srcObject = null;
-              old.remove();
-              extraAudioEls.delete(track.id);
-            }
-          };
-        }
-      });
-    }
 
     function stopMicStatsMeter() {
       if (statsTimer) {
@@ -588,9 +554,7 @@
       isSharingMyScreen = false;
       updateShareButton();
 
-      if (remoteVideoStream) {
-        showScreenVideo(null);
-      }
+      showScreenVideo(remoteVideoStream);
       if (notifyHost && wasSharing && dataConn && dataConn.open) {
         dataConn.send({ type: "guestShare", sharing: false });
       }
@@ -635,35 +599,40 @@
       showScreenVideo(screenStream);
 
       statusBox.textContent = hasAudio
-        ? "Schermo + Audio PC in trasmissione WebRTC HD (la tua voce passa regolarmente se attivi il microfono)."
-        : "Schermo in trasmissione WebRTC HD (per includere audio PC/canzoni, spunta 'Condividi audio' nel browser).";
+        ? "Schermo + Audio PC in trasmissione WebRTC HD."
+        : "Schermo in trasmissione WebRTC HD (per includere audio PC/canzoni, spunta 'Condividi audio').";
     }
 
     function teardownPeer() {
+      connectionGen++;
       stopScreenShare(false);
       stopMicStatsMeter();
+      if (stageVideoCall) { try { stageVideoCall.close(); } catch {} stageVideoCall = null; }
       if (audioCall) { try { audioCall.close(); } catch {} audioCall = null; }
       if (dataConn) { try { dataConn.close(); } catch {} dataConn = null; }
       if (peer) { try { peer.destroy(); } catch {} peer = null; }
       remoteVideoStream = null;
-      clearRemoteAudioPlayers();
+      remoteAudio.srcObject = null;
       showScreenVideo(null);
     }
 
     function scheduleReconnect() {
       if (userLeft || roomClosedByHost || reconnectTimer) return;
       btnReconnect.classList.remove("hidden");
+      const delay = Math.min(8000, 2500 + reconnectAttempt * 1500);
+      reconnectAttempt++;
       reconnectTimer = setTimeout(() => {
         reconnectTimer = null;
         if (!userLeft && !roomClosedByHost) {
           connectToRoom(true);
         }
-      }, 2800);
+      }, delay);
     }
 
     function connectToRoom(isReconnect) {
       if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
       teardownPeer();
+      const gen = connectionGen;
       btnReconnect.classList.add("hidden");
 
       peer = new Peer(undefined, {
@@ -672,18 +641,23 @@
       });
 
       peer.on("open", (id) => {
+        if (gen !== connectionGen) return;
         myPeerId = id;
         dataConn = peer.connect(hostRoomId, { reliable: true });
 
         dataConn.on("open", () => {
+          if (gen !== connectionGen) return;
+          reconnectAttempt = 0;
           roomClosedByHost = false;
           if (!isReconnect) {
             selfMuted = true;
           }
-          dataConn.send({ type: "hello", name: rawEnteredName, selfMuted });
-          if (isReconnect && !selfMuted) {
-            dataConn.send({ type: "mute", selfMuted: false });
-          }
+          dataConn.send({
+            type: "hello",
+            clientId: CLIENT_ID,
+            name: rawEnteredName,
+            selfMuted
+          });
 
           audioCall = peer.call(hostRoomId, micStream, {
             metadata: { kind: "audio" },
@@ -691,25 +665,15 @@
           });
 
           audioCall.on("stream", (remoteStream) => {
-            syncRemoteAudioTracks(remoteStream);
-            remoteStream.onaddtrack = () => {
-              syncRemoteAudioTracks(remoteStream);
-              const vTracks = remoteStream.getVideoTracks();
-              if (vTracks.length > 0) {
-                remoteVideoStream = new MediaStream(vTracks);
-              }
-            };
-            const vTracks = remoteStream.getVideoTracks();
-            if (vTracks.length > 0) {
-              remoteVideoStream = new MediaStream(vTracks);
-            }
+            if (gen !== connectionGen) return;
+            remoteAudio.srcObject = remoteStream;
+            remoteAudio.play().catch(() => {});
           });
 
           audioCall.on("close", () => {
-            if (!userLeft && !roomClosedByHost) {
-              statusBox.textContent = "Audio WebRTC interrotto — riconnessione in corso...";
-              scheduleReconnect();
-            }
+            if (gen !== connectionGen || userLeft || roomClosedByHost) return;
+            statusBox.textContent = "Audio WebRTC interrotto — riconnessione in corso...";
+            scheduleReconnect();
           });
 
           startMicStatsMeter();
@@ -722,7 +686,11 @@
         });
 
         dataConn.on("data", (data) => {
-          if (!data || typeof data !== "object") return;
+          if (gen !== connectionGen || !data || typeof data !== "object") return;
+          if (data.type === "ping") {
+            try { dataConn.send({ type: "pong" }); } catch {}
+            return;
+          }
           if (data.type === "welcome") {
             myPeerId = data.peerId || myPeerId;
             isModerator = Boolean(data.isMod);
@@ -750,33 +718,79 @@
         });
 
         dataConn.on("close", () => {
-          if (!userLeft && !roomClosedByHost) {
-            statusBox.textContent = "Connessione alla stanza persa — riconnessione automatica...";
-            scheduleReconnect();
-          }
+          if (gen !== connectionGen || userLeft || roomClosedByHost) return;
+          statusBox.textContent = "Connessione alla stanza persa — riconnessione automatica...";
+          scheduleReconnect();
         });
       });
 
+      // Riceve il video dello schermo condiviso su una chiamata separata dedicata
+      peer.on("call", (incomingCall) => {
+        if (gen !== connectionGen) {
+          incomingCall.close();
+          return;
+        }
+        const meta = incomingCall.metadata || {};
+        if (meta.kind === "stage-video") {
+          if (stageVideoCall && stageVideoCall !== incomingCall) {
+            try { stageVideoCall.close(); } catch {}
+          }
+          stageVideoCall = incomingCall;
+          incomingCall.answer();
+          incomingCall.on("stream", (videoStream) => {
+            if (gen !== connectionGen) return;
+            remoteVideoStream = videoStream;
+            if (!isSharingMyScreen) {
+              showScreenVideo(videoStream);
+            }
+          });
+          incomingCall.on("close", () => {
+            if (stageVideoCall === incomingCall) {
+              stageVideoCall = null;
+              remoteVideoStream = null;
+              if (!isSharingMyScreen) showScreenVideo(null);
+            }
+          });
+        } else {
+          incomingCall.close();
+        }
+      });
+
+      // Riconnette solo la segnalazione PeerJS senza interrompere l'audio attivo
+      peer.on("disconnected", () => {
+        if (gen !== connectionGen || userLeft || roomClosedByHost) return;
+        setTimeout(() => {
+          if (gen === connectionGen && peer && !peer.destroyed && peer.disconnected) {
+            try { peer.reconnect(); } catch {}
+          }
+        }, 1500);
+      });
+
       peer.on("error", (err) => {
-        if (userLeft || roomClosedByHost) return;
-        if (err && err.type === "peer-unavailable") {
+        if (gen !== connectionGen || userLeft || roomClosedByHost) return;
+        const t = err && err.type ? err.type : "";
+        if (t === "peer-unavailable") {
           joinStatus.textContent = "La stanza non è ancora aperta dalla Regia. Riprova tra qualche secondo.";
           statusBox.textContent = "In attesa che la Regia apra la stanza...";
           btnJoin.disabled = false;
           scheduleReconnect();
-        } else {
+        } else if (!dataConn || !dataConn.open) {
           statusBox.textContent = "Riconnessione WebRTC in corso...";
           scheduleReconnect();
         }
       });
     }
 
+    function sendLeaveBestEffort() {
+      if (dataConn && dataConn.open) {
+        try { dataConn.send({ type: "leave", clientId: CLIENT_ID }); } catch {}
+      }
+    }
+
     function leaveMeet() {
       userLeft = true;
       if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
-      if (dataConn && dataConn.open) {
-        try { dataConn.send({ type: "leave" }); } catch {}
-      }
+      sendLeaveBestEffort();
       teardownPeer();
       if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
       livePanel.classList.add("hidden");
@@ -784,6 +798,9 @@
       leftReason.textContent = "Hai lasciato il Meet. Puoi chiudere la scheda oppure rientrare.";
       leftPanel.classList.remove("hidden");
     }
+
+    window.addEventListener("pagehide", sendLeaveBestEffort);
+    window.addEventListener("beforeunload", sendLeaveBestEffort);
 
     btnJoin.addEventListener("click", async () => {
       hostRoomId = (urlRoom || roomInput.value || "").trim();
@@ -794,13 +811,13 @@
 
       userLeft = false;
       roomClosedByHost = false;
+      reconnectAttempt = 0;
       selfMuted = true;
       rawEnteredName = (nameInput.value || "").trim();
       btnJoin.disabled = true;
       joinStatus.textContent = "Connessione alla stanza WebRTC HD in corso...";
 
-      // Sblocca entrambi i player audio nativi al tocco dell'utente (Safari/Chrome mobile)
-      remoteAudioSlots.forEach((el) => el.play().catch(() => {}));
+      remoteAudio.play().catch(() => {});
 
       try {
         await startMicrophone(micSelect.value || "");
@@ -816,6 +833,7 @@
     btnReenter.addEventListener("click", async () => {
       userLeft = false;
       roomClosedByHost = false;
+      reconnectAttempt = 0;
       btnJoin.disabled = false;
       leftPanel.classList.add("hidden");
       joinPanel.classList.remove("hidden");
@@ -823,7 +841,8 @@
     });
 
     btnReconnect.addEventListener("click", () => {
-      remoteAudioSlots.forEach((el) => el.play().catch(() => {}));
+      reconnectAttempt = 0;
+      remoteAudio.play().catch(() => {});
       connectToRoom(true);
     });
 
