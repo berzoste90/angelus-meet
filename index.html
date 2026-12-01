@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Angelus · Meet HD v2.5</title>
+  <title>Angelus · Meet HD v2.6</title>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <style>
     :root {
@@ -20,17 +20,34 @@
     body {
       margin: 0; min-height: 100vh;
       background: radial-gradient(circle at top, #172544, var(--bg) 65%);
-      color: var(--text); padding: 14px;
-      display: flex; align-items: center; justify-content: center;
+      color: var(--text); padding: 12px;
+      display: flex; align-items: flex-start; justify-content: center;
     }
     .join-box, .left-box {
-      width: 100%; max-width: 440px; background: var(--card);
+      width: 100%; max-width: 440px; margin: auto; background: var(--card);
       border: 1px solid rgba(234, 179, 8, 0.35); border-radius: 16px; padding: 22px;
       box-shadow: 0 20px 50px rgba(0,0,0,0.45);
     }
+    .meet-shell {
+      width: 100%; max-width: 1360px; display: flex; flex-direction: column; gap: 10px;
+    }
+    /* Barra rapida sempre in cima: accesso immediato a Chat, Partecipanti e stato */
+    .top-quick-bar {
+      background: var(--card); border: 1px solid rgba(234, 179, 8, 0.32);
+      border-radius: 14px; padding: 10px 12px;
+      display: flex; justify-content: space-between; align-items: center;
+      gap: 8px; flex-wrap: wrap; position: sticky; top: 8px; z-index: 50;
+      box-shadow: 0 10px 28px rgba(0,0,0,0.42);
+    }
+    .top-left {
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0;
+    }
+    .top-actions {
+      display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    }
     .meet-layout {
-      width: 100%; max-width: 1360px; display: grid;
-      grid-template-columns: 1fr 340px; gap: 14px; align-items: start;
+      width: 100%; display: grid;
+      grid-template-columns: 1fr 370px; gap: 12px; align-items: start;
     }
     @media (max-width: 880px) {
       .meet-layout { grid-template-columns: 1fr; }
@@ -46,17 +63,22 @@
       display: flex; justify-content: space-between; align-items: center;
       margin-bottom: 10px; gap: 8px; flex-wrap: wrap;
     }
+    /* Compatto quando nessuno condivide, si espande in 16:9 HD appena c'è uno schermo attivo */
     .screen-wrap {
-      width: 100%; aspect-ratio: 16 / 9; background: #050811;
+      width: 100%; background: #050811;
       border-radius: 12px; border: 1px solid #243047;
       display: flex; align-items: center; justify-content: center;
       overflow: hidden; position: relative;
+      min-height: 76px;
+    }
+    .screen-wrap.has-video {
+      aspect-ratio: 16 / 9; min-height: 200px;
     }
     .screen-wrap video {
       width: 100%; height: 100%; object-fit: contain; display: none;
     }
     .screen-placeholder {
-      color: var(--muted); font-size: 14px; text-align: center; padding: 20px;
+      color: var(--muted); font-size: 13px; text-align: center; padding: 14px 16px;
     }
     h1 { margin: 0 0 6px; font-size: 20px; color: var(--gold); }
     h2 { margin: 0; font-size: 15px; color: var(--gold); }
@@ -68,10 +90,10 @@
     }
     button {
       width: 100%; padding: 11px 14px; border-radius: 10px; border: 0; font-weight: 700;
-      font-size: 13.5px; cursor: pointer; transition: opacity 120ms ease;
+      font-size: 13.5px; cursor: pointer; transition: opacity 120ms ease, transform 80ms ease;
     }
     button:disabled { opacity: 0.5; cursor: not-allowed; }
-    .btn-sm { width: auto; padding: 6px 10px; font-size: 12px; }
+    .btn-sm { width: auto; padding: 7px 11px; font-size: 12.5px; }
     .btn-xs { width: auto; padding: 3px 7px; font-size: 10.5px; border-radius: 6px; }
     .btn-gold { background: var(--gold); color: #0b1120; }
     .btn-mic-on { background: var(--ok); color: #052e16; }
@@ -80,19 +102,8 @@
     .btn-share-on { background: #ea580c; color: #ffffff; }
     .btn-mute { background: #1e293b; color: var(--text); border: 1px solid #334155; }
     .controls-row {
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
       gap: 8px; margin-top: 12px;
-    }
-    .mic-switcher {
-      margin-top: 10px; padding: 10px 12px; border-radius: 10px;
-      background: #0b1120; border: 1px solid rgba(234, 179, 8, 0.35);
-      display: flex; flex-direction: column; gap: 8px;
-    }
-    .mic-switcher-row {
-      display: flex; gap: 8px; align-items: center;
-    }
-    .mic-switcher select {
-      margin-bottom: 0; padding: 7px 9px; font-size: 13px; flex: 1;
     }
     .status {
       margin-top: 10px; padding: 9px 11px; border-radius: 10px; font-size: 12px;
@@ -113,7 +124,7 @@
       display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
     }
     .tab-btn {
-      padding: 8px 10px; font-size: 12.5px; border-radius: 9px;
+      padding: 9px 10px; font-size: 12.5px; border-radius: 9px;
       background: #1e293b; color: #cbd5e1; border: 1px solid #334155;
       display: flex; align-items: center; justify-content: center; gap: 6px;
     }
@@ -122,7 +133,10 @@
     }
     .unread-badge {
       font-size: 10px; font-weight: 800; padding: 1px 6px; border-radius: 999px;
-      background: #ef4444; color: #ffffff;
+      background: #38bdf8; color: #0b1120;
+    }
+    .unread-badge.private {
+      background: #facc15; color: #0b1120;
     }
     .roster-list {
       display: flex; flex-direction: column; gap: 6px; max-height: 430px; overflow-y: auto;
@@ -167,6 +181,55 @@
     .pill.conn-poor { background: rgba(249,115,22,0.24); color: #fdba74; }
     .pill.conn-reconnecting { background: rgba(239,68,68,0.25); color: #fca5a5; }
 
+    /* Banner notifica immediata cliccabile in alto */
+    .chat-toast {
+      width: 100%; padding: 9px 12px; border-radius: 12px;
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      font-size: 12.5px; font-weight: 700; cursor: pointer; text-align: left;
+    }
+    .chat-toast.private {
+      background: rgba(234, 179, 8, 0.28); color: #fef08a;
+      border: 1px solid #facc15;
+    }
+    .chat-toast.group {
+      background: rgba(14, 165, 233, 0.26); color: #e0f2fe;
+      border: 1px solid #38bdf8;
+    }
+
+    /* Animazioni brillio: Giallo oro per privati, Azzurro per gruppo */
+    @keyframes glowGold {
+      0%, 100% {
+        box-shadow: 0 0 0 1px rgba(250, 204, 21, 0.85), 0 0 12px rgba(250, 204, 21, 0.7);
+        background: rgba(234, 179, 8, 0.34);
+        color: #fef08a;
+      }
+      50% {
+        box-shadow: 0 0 0 2px rgba(250, 204, 21, 1), 0 0 24px rgba(250, 204, 21, 0.95);
+        background: rgba(234, 179, 8, 0.58);
+        color: #ffffff;
+      }
+    }
+    @keyframes glowBlue {
+      0%, 100% {
+        box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.85), 0 0 12px rgba(56, 189, 248, 0.65);
+        background: rgba(14, 165, 233, 0.28);
+        color: #bae6fd;
+      }
+      50% {
+        box-shadow: 0 0 0 2px rgba(56, 189, 248, 1), 0 0 24px rgba(56, 189, 248, 0.95);
+        background: rgba(14, 165, 233, 0.52);
+        color: #ffffff;
+      }
+    }
+    .glow-gold {
+      animation: glowGold 1.15s ease-in-out infinite !important;
+      border-color: #facc15 !important;
+    }
+    .glow-blue {
+      animation: glowBlue 1.15s ease-in-out infinite !important;
+      border-color: #38bdf8 !important;
+    }
+
     /* Chat pubblica e privata */
     .chat-box {
       display: flex; flex-direction: column; gap: 8px;
@@ -193,7 +256,7 @@
       background: rgba(59, 130, 246, 0.18); border-color: rgba(59, 130, 246, 0.35);
     }
     .chat-msg.private {
-      background: rgba(234, 179, 8, 0.14); border-color: rgba(234, 179, 8, 0.45);
+      background: rgba(234, 179, 8, 0.16); border-color: rgba(234, 179, 8, 0.5);
     }
     .chat-msg-head {
       display: flex; justify-content: space-between; align-items: center; gap: 6px;
@@ -214,7 +277,7 @@
       display: flex; gap: 6px; align-items: center;
     }
     .chat-form input {
-      margin-bottom: 0; padding: 8px 10px; font-size: 13px; flex: 1;
+      margin-bottom: 0; padding: 9px 10px; font-size: 13px; flex: 1;
     }
     .hidden { display: none !important; }
   </style>
@@ -224,8 +287,8 @@
   <audio id="remote-mix-audio" autoplay playsinline></audio>
 
   <div id="join-panel" class="join-box">
-    <h1>Angelus · Meet HD <span style="font-size:12px; opacity:0.7;">v2.5</span></h1>
-    <p>Inserisci il tuo nome e scegli il microfono. Entrerai con il microfono mutato di default.</p>
+    <h1>Angelus · Meet HD <span style="font-size:12px; opacity:0.7;">v2.6</span></h1>
+    <p>Inserisci il tuo nome per entrare. Il microfono principale del dispositivo verrà collegato automaticamente (mutato all'ingresso).</p>
 
     <div id="room-field-wrap" class="hidden">
       <label for="room-input">Codice Stanza</label>
@@ -235,13 +298,8 @@
     <label for="guest-name">Il tuo nome</label>
     <input id="guest-name" type="text" placeholder="es. Marco" />
 
-    <label for="mic-select">Dispositivo Microfono</label>
-    <select id="mic-select">
-      <option value="">Microfono predefinito</option>
-    </select>
-
     <button id="btn-join" class="btn-gold">Entra nel Meet</button>
-    <div id="join-status" class="status">Pronto per accedere al microfono.</div>
+    <div id="join-status" class="status">Pronto per accedere alla stanza.</div>
   </div>
 
   <div id="left-panel" class="left-box hidden" style="text-align:center;">
@@ -250,100 +308,103 @@
     <button id="btn-reenter" class="btn-gold">Rientra nel Meet</button>
   </div>
 
-  <div id="live-panel" class="meet-layout hidden">
-    <div class="stage-card">
-      <div class="stage-header">
-        <div style="display:flex; align-items:center; gap:8px; min-width:0; flex-wrap:wrap;">
-          <h1 id="stage-title" style="margin:0; font-size:17px;">Angelus · Condivisione Schermo</h1>
-          <span id="role-badge" class="pill mod hidden">MODERATORE</span>
-          <span id="my-conn-pill" class="pill conn-good">CONNESSIONE OK</span>
-        </div>
-        <div style="display:flex; gap:8px;">
-          <button id="btn-fullscreen" class="btn-mute btn-sm">Schermo intero</button>
-          <button id="btn-leave-top" class="btn-leave btn-sm">Esci dal Meet</button>
-        </div>
+  <div id="live-panel" class="meet-shell hidden">
+    <!-- Barra superiore rapida sempre visibile: accesso diretto a Chat, Partecipanti e Uscita -->
+    <div class="top-quick-bar">
+      <div class="top-left">
+        <strong style="color:var(--gold); font-size:15px;">Angelus Meet</strong>
+        <span id="role-badge" class="pill mod hidden">MODERATORE</span>
+        <span id="my-conn-pill" class="pill conn-good">RETE OK</span>
       </div>
-
-      <div class="screen-wrap" id="screen-wrap">
-        <video id="screen-video" autoplay playsinline muted></video>
-        <div id="screen-placeholder" class="screen-placeholder">
-          Nessuno sta condividendo lo schermo in questo momento.<br/>
-          Quando la regia o un moderatore condivide lo schermo, apparirà qui.
-        </div>
-      </div>
-
-      <div style="margin-top:10px;">
-        <label style="margin-bottom:4px;">Livello del tuo microfono</label>
-        <div class="meter"><div id="mic-bar"></div></div>
-      </div>
-
-      <div class="controls-row">
-        <button id="btn-toggle-mic" class="btn-mic-off">Microfono MUTATO (clicca per attivare)</button>
-        <button id="btn-share-screen" class="btn-mute hidden">Condividi Schermo</button>
-        <button id="btn-change-mic" class="btn-mute">Cambia Microfono</button>
-      </div>
-
-      <!-- Selettore microfono IN-CALL: cambia dispositivo al volo senza uscire dal Meet -->
-      <div id="live-mic-switcher" class="mic-switcher hidden">
-        <label for="live-mic-select" style="margin:0; font-size:12px; color:#fde047;">
-          Cambia microfono senza uscire dal Meet:
-        </label>
-        <div class="mic-switcher-row">
-          <select id="live-mic-select"></select>
-          <button id="btn-apply-mic" class="btn-gold btn-sm">Applica</button>
-          <button id="btn-close-mic" class="btn-mute btn-sm">Chiudi</button>
-        </div>
-      </div>
-
-      <button id="btn-reconnect" class="btn-gold hidden" style="margin-top:8px;">Riconnetti subito</button>
-
-      <div id="status-box" class="status">Connessione WebRTC HD in corso...</div>
-      <div id="mod-tip" class="tip hidden">
-        <strong>Moderatore:</strong> quando premi <strong>Condividi Schermo</strong> spunta <strong>"Condividi anche l'audio"</strong> per trasmettere canzoni, video o slide insieme alla tua voce. Puoi mutare gli altri partecipanti dalla lista a destra.
+      <div class="top-actions">
+        <button id="btn-quick-chat" type="button" class="btn-mute btn-sm" style="display:flex; align-items:center; gap:5px;">
+          <span id="quick-chat-label">💬 Chat</span>
+          <span id="quick-chat-badge" class="unread-badge hidden">0</span>
+        </button>
+        <button id="btn-quick-roster" type="button" class="btn-mute btn-sm">
+          👥 <span id="quick-roster-count">1</span>
+        </button>
+        <button id="btn-leave-top" type="button" class="btn-leave btn-sm">Esci</button>
       </div>
     </div>
 
-    <div class="side-card">
-      <div class="side-tabs">
-        <button id="tab-participants" type="button" class="tab-btn active">
-          Partecipanti (<span id="roster-count">1</span>)
-        </button>
-        <button id="tab-chat" type="button" class="tab-btn">
-          <span>Chat</span>
-          <span id="chat-unread-badge" class="unread-badge hidden">0</span>
-        </button>
-      </div>
+    <!-- Banner notifica immediato all'arrivo di un messaggio (giallo oro = privato, azzurro = gruppo) -->
+    <button id="chat-toast" type="button" class="chat-toast hidden"></button>
 
-      <!-- Pannello Partecipanti -->
-      <div id="panel-participants">
-        <div class="roster-header" style="margin-bottom:8px;">
-          <span style="font-size:11px; color:var(--muted);">Clicca un nome per messaggio privato</span>
-          <button id="btn-mod-mute-all" class="btn-mute btn-xs hidden">Muta Tutti</button>
-        </div>
-        <div id="roster-list" class="roster-list"></div>
-      </div>
-
-      <!-- Pannello Chat Pubblica + Privata -->
-      <div id="panel-chat" class="chat-box hidden">
-        <div class="chat-target-row">
-          <span style="font-size:11.5px; color:var(--muted); flex-shrink:0;">A:</span>
-          <select id="chat-target-select">
-            <option value="all">Tutti (Chat Pubblica)</option>
-            <option value="host">Privato: Regia Angelus</option>
-          </select>
-          <button id="btn-chat-public" type="button" class="btn-mute btn-xs hidden">Tutti</button>
+    <div class="meet-layout">
+      <div class="stage-card">
+        <div class="stage-header">
+          <h1 id="stage-title" style="margin:0; font-size:16px;">Angelus · Stanza Audio & Video</h1>
+          <button id="btn-fullscreen" class="btn-mute btn-sm hidden">Schermo intero</button>
         </div>
 
-        <div id="chat-messages" class="chat-messages">
-          <div class="chat-empty">
-            Nessun messaggio ancora.<br/>Scrivi qui a tutti oppure clicca su un partecipante per scrivergli in privato.
+        <div class="screen-wrap" id="screen-wrap">
+          <video id="screen-video" autoplay playsinline muted></video>
+          <div id="screen-placeholder" class="screen-placeholder">
+            Nessuna condivisione schermo attiva al momento.
           </div>
         </div>
 
-        <form id="chat-form" class="chat-form">
-          <input id="chat-input" type="text" placeholder="Scrivi a tutti nella stanza..." maxlength="800" autocomplete="off" />
-          <button id="btn-chat-send" type="submit" class="btn-gold btn-sm">Invia</button>
-        </form>
+        <div style="margin-top:10px;">
+          <label style="margin-bottom:4px;">Livello del tuo microfono</label>
+          <div class="meter"><div id="mic-bar"></div></div>
+        </div>
+
+        <div class="controls-row">
+          <button id="btn-toggle-mic" class="btn-mic-off">Microfono MUTATO (clicca per attivare)</button>
+          <button id="btn-share-screen" class="btn-mute hidden">Condividi Schermo</button>
+        </div>
+
+        <button id="btn-reconnect" class="btn-gold hidden" style="margin-top:8px;">Riconnetti subito</button>
+
+        <div id="status-box" class="status">Connessione WebRTC HD in corso...</div>
+        <div id="mod-tip" class="tip hidden">
+          <strong>Moderatore:</strong> quando premi <strong>Condividi Schermo</strong> spunta <strong>"Condividi anche l'audio"</strong> per trasmettere canzoni, video o slide insieme alla tua voce. Puoi mutare gli altri partecipanti dalla lista.
+        </div>
+      </div>
+
+      <div id="side-card" class="side-card">
+        <div class="side-tabs">
+          <button id="tab-participants" type="button" class="tab-btn active">
+            Partecipanti (<span id="roster-count">1</span>)
+          </button>
+          <button id="tab-chat" type="button" class="tab-btn">
+            <span id="tab-chat-label">💬 Chat</span>
+            <span id="chat-unread-badge" class="unread-badge hidden">0</span>
+          </button>
+        </div>
+
+        <!-- Pannello Partecipanti -->
+        <div id="panel-participants">
+          <div class="roster-header" style="margin-bottom:8px;">
+            <span style="font-size:11px; color:var(--muted);">Clicca su un nome per scrivergli in privato</span>
+            <button id="btn-mod-mute-all" class="btn-mute btn-xs hidden">Muta Tutti</button>
+          </div>
+          <div id="roster-list" class="roster-list"></div>
+        </div>
+
+        <!-- Pannello Chat Pubblica + Privata -->
+        <div id="panel-chat" class="chat-box hidden">
+          <div class="chat-target-row">
+            <span style="font-size:11.5px; color:var(--muted); flex-shrink:0;">A:</span>
+            <select id="chat-target-select">
+              <option value="all">Tutti (Chat di Gruppo)</option>
+              <option value="host">Privato: Regia Angelus</option>
+            </select>
+            <button id="btn-chat-public" type="button" class="btn-mute btn-xs hidden">Tutti</button>
+          </div>
+
+          <div id="chat-messages" class="chat-messages">
+            <div class="chat-empty">
+              Nessun messaggio ancora.<br/>Scrivi qui a tutti oppure clicca su un partecipante per un messaggio privato.
+            </div>
+          </div>
+
+          <form id="chat-form" class="chat-form">
+            <input id="chat-input" type="text" placeholder="Scrivi a tutti nella stanza..." maxlength="800" autocomplete="off" />
+            <button id="btn-chat-send" type="submit" class="btn-gold btn-sm">Invia</button>
+          </form>
+        </div>
       </div>
     </div>
   </div>
@@ -370,7 +431,6 @@
       }
     })();
 
-    // Profilo Opus 48 kHz anti-sgranatura: 48 kbps voce fullband / 96 kbps stereo musica/video
     function enhanceOpusSdp(sdp, isMusic) {
       try {
         const m = sdp.match(/a=rtpmap:(\d+)\s+opus\/48000\/2/i);
@@ -443,11 +503,11 @@
     const roomFieldWrap = document.getElementById("room-field-wrap");
     const roomInput = document.getElementById("room-input");
     const nameInput = document.getElementById("guest-name");
-    const micSelect = document.getElementById("mic-select");
     const joinPanel = document.getElementById("join-panel");
     const leftPanel = document.getElementById("left-panel");
     const leftReason = document.getElementById("left-reason");
     const livePanel = document.getElementById("live-panel");
+    const sideCard = document.getElementById("side-card");
     const stageTitle = document.getElementById("stage-title");
     const roleBadge = document.getElementById("role-badge");
     const myConnPill = document.getElementById("my-conn-pill");
@@ -457,12 +517,13 @@
     const btnToggle = document.getElementById("btn-toggle-mic");
     const btnShareScreen = document.getElementById("btn-share-screen");
     const btnModMuteAll = document.getElementById("btn-mod-mute-all");
-    const btnChangeMic = document.getElementById("btn-change-mic");
-    const liveMicSwitcher = document.getElementById("live-mic-switcher");
-    const liveMicSelect = document.getElementById("live-mic-select");
-    const btnApplyMic = document.getElementById("btn-apply-mic");
-    const btnCloseMic = document.getElementById("btn-close-mic");
     const btnLeaveTop = document.getElementById("btn-leave-top");
+    const btnQuickChat = document.getElementById("btn-quick-chat");
+    const quickChatLabel = document.getElementById("quick-chat-label");
+    const quickChatBadge = document.getElementById("quick-chat-badge");
+    const btnQuickRoster = document.getElementById("btn-quick-roster");
+    const quickRosterCount = document.getElementById("quick-roster-count");
+    const chatToast = document.getElementById("chat-toast");
     const btnReconnect = document.getElementById("btn-reconnect");
     const btnFullscreen = document.getElementById("btn-fullscreen");
     const joinStatus = document.getElementById("join-status");
@@ -476,9 +537,9 @@
     const rosterList = document.getElementById("roster-list");
     const rosterCount = document.getElementById("roster-count");
 
-    // Schede Partecipanti / Chat
     const tabParticipants = document.getElementById("tab-participants");
     const tabChat = document.getElementById("tab-chat");
+    const tabChatLabel = document.getElementById("tab-chat-label");
     const chatUnreadBadge = document.getElementById("chat-unread-badge");
     const panelParticipants = document.getElementById("panel-participants");
     const panelChat = document.getElementById("panel-chat");
@@ -502,7 +563,6 @@
     let screenCall = null;
     let stageVideoCall = null;
     let micStream = null;
-    let currentMicDeviceId = "";
     let screenStream = null;
     let remoteVideoStream = null;
 
@@ -522,36 +582,103 @@
 
     let activeSideTab = "participants";
     let chatMessages = [];
-    let chatUnread = 0;
+    let unreadPublic = 0;
+    let unreadPrivate = 0;
+    let unreadPrivateBySender = {};
     let chatTargetId = "all";
     let latestGuests = [];
+    let latestRosterPayload = null;
+    let toastTimer = null;
+    let toastReplyTarget = "all";
 
     const canDisplayShare = Boolean(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
 
-    function switchSideTab(tab) {
+    function hideToast() {
+      if (toastTimer) {
+        clearTimeout(toastTimer);
+        toastTimer = null;
+      }
+      chatToast.classList.add("hidden");
+    }
+
+    function showMessageToast(msg) {
+      if (toastTimer) clearTimeout(toastTimer);
+      const sender = msg.fromName || (msg.fromIsHost ? "Regia Angelus" : "Ospite");
+      const preview = (msg.text || "").slice(0, 70);
+      if (msg.isPrivate) {
+        toastReplyTarget = msg.fromIsHost ? "host" : msg.fromId;
+        chatToast.className = "chat-toast private glow-gold";
+        chatToast.textContent = `📩 Messaggio PRIVATO da ${sender}: "${preview}" — Tocca per rispondere`;
+      } else {
+        toastReplyTarget = "all";
+        chatToast.className = "chat-toast group glow-blue";
+        chatToast.textContent = `💬 Chat di gruppo · ${sender}: "${preview}" — Tocca per aprire`;
+      }
+      toastTimer = setTimeout(hideToast, 7000);
+    }
+
+    function updateChatNotificationsUi() {
+      const total = unreadPublic + unreadPrivate;
+      const hasPrivate = unreadPrivate > 0;
+      const hasPublic = unreadPublic > 0;
+
+      // Rimuovi classi brillio precedenti
+      tabChat.classList.remove("glow-gold", "glow-blue");
+      btnQuickChat.classList.remove("glow-gold", "glow-blue");
+
+      if (total > 0 && activeSideTab !== "chat") {
+        const badgeText = String(total);
+        chatUnreadBadge.textContent = badgeText;
+        quickChatBadge.textContent = badgeText;
+        chatUnreadBadge.classList.remove("hidden");
+        quickChatBadge.classList.remove("hidden");
+
+        if (hasPrivate) {
+          chatUnreadBadge.classList.add("private");
+          quickChatBadge.classList.add("private");
+          tabChat.classList.add("glow-gold");
+          btnQuickChat.classList.add("glow-gold");
+          tabChatLabel.textContent = "💬 Privato!";
+          quickChatLabel.textContent = "💬 Privato!";
+        } else if (hasPublic) {
+          chatUnreadBadge.classList.remove("private");
+          quickChatBadge.classList.remove("private");
+          tabChat.classList.add("glow-blue");
+          btnQuickChat.classList.add("glow-blue");
+          tabChatLabel.textContent = "💬 Gruppo!";
+          quickChatLabel.textContent = "💬 Gruppo!";
+        }
+      } else {
+        chatUnreadBadge.classList.add("hidden");
+        quickChatBadge.classList.add("hidden");
+        tabChatLabel.textContent = "💬 Chat";
+        quickChatLabel.textContent = "💬 Chat";
+      }
+    }
+
+    function switchSideTab(tab, scrollIntoView) {
       activeSideTab = tab;
       if (tab === "chat") {
         tabChat.classList.add("active");
         tabParticipants.classList.remove("active");
         panelChat.classList.remove("hidden");
         panelParticipants.classList.add("hidden");
-        chatUnread = 0;
-        updateUnreadBadge();
+        unreadPublic = 0;
+        unreadPrivate = 0;
+        unreadPrivateBySender = {};
+        hideToast();
+        updateChatNotificationsUi();
+        if (latestRosterPayload) renderRoster(latestRosterPayload);
         chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
       } else {
         tabParticipants.classList.add("active");
         tabChat.classList.remove("active");
         panelParticipants.classList.remove("hidden");
         panelChat.classList.add("hidden");
+        updateChatNotificationsUi();
       }
-    }
-
-    function updateUnreadBadge() {
-      if (chatUnread > 0) {
-        chatUnreadBadge.textContent = String(chatUnread);
-        chatUnreadBadge.classList.remove("hidden");
-      } else {
-        chatUnreadBadge.classList.add("hidden");
+      if (scrollIntoView) {
+        sideCard.scrollIntoView({ behavior: "smooth", block: "start" });
       }
     }
 
@@ -572,7 +699,7 @@
       if (!targetId || targetId === myPeerId) return;
       rebuildChatTargetOptions();
       setChatTarget(targetId);
-      switchSideTab("chat");
+      switchSideTab("chat", true);
       chatInput.focus();
     }
 
@@ -582,7 +709,7 @@
 
       const optAll = document.createElement("option");
       optAll.value = "all";
-      optAll.textContent = "Tutti (Chat Pubblica)";
+      optAll.textContent = "Tutti (Chat di Gruppo)";
       chatTargetSelect.appendChild(optAll);
 
       const optHost = document.createElement("option");
@@ -750,23 +877,29 @@
         screenVideo.style.display = "none";
         screenVideo.srcObject = null;
         screenPlaceholder.style.display = "block";
+        screenWrap.classList.remove("has-video");
+        btnFullscreen.classList.add("hidden");
         return;
       }
       if (screenVideo.srcObject !== stream) {
         screenVideo.srcObject = stream;
       }
+      screenWrap.classList.add("has-video");
       screenVideo.style.display = "block";
       screenPlaceholder.style.display = "none";
+      btnFullscreen.classList.remove("hidden");
       screenVideo.play().catch(() => {});
     }
 
     function renderRoster(data) {
+      latestRosterPayload = data;
       const guests = Array.isArray(data.guests) ? data.guests : [];
       latestGuests = guests;
-      rosterCount.textContent = String(guests.length + 1);
+      const totalCount = String(guests.length + 1);
+      rosterCount.textContent = totalCount;
+      quickRosterCount.textContent = totalCount;
       rebuildChatTargetOptions();
 
-      // Aggiorna badge connessione personale in alto
       const me = guests.find((g) => g.id === myPeerId);
       if (me) {
         const myMeta = connPillMeta(me.connQuality, me.rttMs, me.lossPct);
@@ -777,7 +910,7 @@
 
       stageTitle.textContent = data.sharerLabel
         ? `Angelus · ${data.sharerLabel}`
-        : "Angelus · Condivisione Schermo";
+        : "Angelus · Stanza Audio & Video";
 
       if (isSharingMyScreen && screenStream) {
         showScreenVideo(screenStream);
@@ -789,9 +922,10 @@
 
       rosterList.innerHTML = "";
 
-      // Riga Regia Angelus (cliccabile per messaggio privato alla Regia)
+      // Riga Regia Angelus (brilla in giallo oro se la Regia ti ha scritto in privato)
+      const hostUnread = unreadPrivateBySender["host"] || 0;
       const regiaRow = document.createElement("div");
-      regiaRow.className = "roster-item";
+      regiaRow.className = "roster-item" + (hostUnread > 0 ? " glow-gold" : "");
 
       const regiaBtn = document.createElement("button");
       regiaBtn.type = "button";
@@ -811,8 +945,8 @@
       regiaRight.className = "roster-right";
       const regiaMsgBtn = document.createElement("button");
       regiaMsgBtn.type = "button";
-      regiaMsgBtn.className = "btn-mute btn-xs";
-      regiaMsgBtn.textContent = "💬";
+      regiaMsgBtn.className = hostUnread > 0 ? "btn-gold btn-xs" : "btn-mute btn-xs";
+      regiaMsgBtn.textContent = hostUnread > 0 ? `💬 ${hostUnread}` : "💬";
       regiaMsgBtn.title = "Messaggio privato alla Regia";
       regiaMsgBtn.addEventListener("click", () => openPrivateChatWith("host"));
       const regiaPill = document.createElement("span");
@@ -827,10 +961,11 @@
 
       // Partecipanti
       guests.forEach((g) => {
-        const row = document.createElement("div");
-        row.className = "roster-item";
-
         const isMe = g.id === myPeerId;
+        const senderUnread = unreadPrivateBySender[g.id] || 0;
+        const row = document.createElement("div");
+        row.className = "roster-item" + (senderUnread > 0 ? " glow-gold" : "");
+
         const left = isMe ? document.createElement("span") : document.createElement("button");
         left.className = isMe ? "roster-left-static" : "roster-left-btn";
         if (!isMe) {
@@ -870,8 +1005,8 @@
         if (!isMe) {
           const msgBtn = document.createElement("button");
           msgBtn.type = "button";
-          msgBtn.className = "btn-mute btn-xs";
-          msgBtn.textContent = "💬";
+          msgBtn.className = senderUnread > 0 ? "btn-gold btn-xs" : "btn-mute btn-xs";
+          msgBtn.textContent = senderUnread > 0 ? `💬 ${senderUnread}` : "💬";
           msgBtn.title = `Messaggio privato a ${g.name || "Ospite"}`;
           msgBtn.addEventListener("click", () => openPrivateChatWith(g.id));
           right.appendChild(msgBtn);
@@ -901,86 +1036,26 @@
       });
     }
 
-    async function populateMicSelect(targetSelect, requestPermissionIfEmpty) {
-      if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
-        return;
-      }
-      try {
-        let devices = await navigator.mediaDevices.enumerateDevices();
-        let inputs = devices.filter((d) => d.kind === "audioinput");
-        if (requestPermissionIfEmpty && inputs.every((d) => !d.label) && !micStream) {
-          const tmp = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-          devices = await navigator.mediaDevices.enumerateDevices();
-          inputs = devices.filter((d) => d.kind === "audioinput");
-          tmp.getTracks().forEach((t) => t.stop());
-        }
-
-        targetSelect.innerHTML = "";
-        if (inputs.length === 0) {
-          const opt = document.createElement("option");
-          opt.value = "";
-          opt.textContent = "Microfono predefinito";
-          targetSelect.appendChild(opt);
-          return;
-        }
-
-        inputs.forEach((d, idx) => {
-          const opt = document.createElement("option");
-          opt.value = d.deviceId;
-          opt.textContent = d.label || `Microfono ${idx + 1}`;
-          if (currentMicDeviceId && d.deviceId === currentMicDeviceId) {
-            opt.selected = true;
-          }
-          targetSelect.appendChild(opt);
-        });
-      } catch {
-        joinStatus.textContent = "Permesso microfono negato o nessun microfono trovato.";
-      }
-    }
-
-    async function startMicrophone(deviceId) {
-      const audioConstraints = {
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-        channelCount: { ideal: 1 },
-        sampleRate: { ideal: 48000 }
-      };
-      if (deviceId) {
-        audioConstraints.deviceId = { exact: deviceId };
+    /** Usa sempre automaticamente il microfono principale del dispositivo (zero selettore manuale) */
+    async function startDefaultMicrophone() {
+      if (micStream) {
+        micStream.getTracks().forEach((t) => t.stop());
+        micStream = null;
       }
 
-      const newStream = await navigator.mediaDevices.getUserMedia({
-        audio: audioConstraints,
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          channelCount: { ideal: 1 },
+          sampleRate: { ideal: 48000 }
+        },
         video: false
       });
 
-      const newTrack = newStream.getAudioTracks()[0];
-      if (!newTrack) {
-        newStream.getTracks().forEach((t) => t.stop());
-        throw new Error("Nessuna traccia microfono disponibile");
-      }
-
-      newTrack.enabled = !selfMuted;
-      currentMicDeviceId = newTrack.getSettings?.().deviceId || deviceId || "";
-
-      const oldStream = micStream;
-      micStream = newStream;
-
-      // Sostituzione dal vivo sulla chiamata WebRTC attiva: NON disconnette mai l'utente dal Meet
-      if (audioCall && audioCall.peerConnection) {
-        const sender = audioCall.peerConnection
-          .getSenders()
-          .find((s) => s.track && s.track.kind === "audio");
-        if (sender) {
-          await sender.replaceTrack(newTrack);
-        }
-      }
-
-      if (oldStream) {
-        oldStream.getTracks().forEach((t) => t.stop());
-      }
-      return newTrack.label || "Microfono aggiornato";
+      stream.getAudioTracks().forEach((t) => { t.enabled = !selfMuted; });
+      micStream = stream;
     }
 
     function stopScreenShare(notifyHost) {
@@ -1057,7 +1132,7 @@
       connectionGen++;
       stopScreenShare(false);
       stopMicStatsMeter();
-      liveMicSwitcher.classList.add("hidden");
+      hideToast();
       if (roomMixCall) { try { roomMixCall.close(); } catch {} roomMixCall = null; }
       if (stageVideoCall) { try { stageVideoCall.close(); } catch {} stageVideoCall = null; }
       if (audioCall) { try { audioCall.close(); } catch {} audioCall = null; }
@@ -1154,14 +1229,24 @@
             isModerator = Boolean(data.isMod);
             applyRoleUi();
           } else if (data.type === "chat" && data.message) {
-            chatMessages.push(data.message);
+            const msg = data.message;
+            chatMessages.push(msg);
             if (chatMessages.length > 200) {
               chatMessages = chatMessages.slice(-200);
             }
             renderChatMessages();
-            if (activeSideTab !== "chat" && data.message.fromId !== myPeerId) {
-              chatUnread++;
-              updateUnreadBadge();
+
+            if (activeSideTab !== "chat" && msg.fromId !== myPeerId) {
+              if (msg.isPrivate) {
+                unreadPrivate++;
+                const senderKey = msg.fromIsHost ? "host" : msg.fromId;
+                unreadPrivateBySender[senderKey] = (unreadPrivateBySender[senderKey] || 0) + 1;
+                if (latestRosterPayload) renderRoster(latestRosterPayload);
+              } else {
+                unreadPublic++;
+              }
+              updateChatNotificationsUi();
+              showMessageToast(msg);
             }
           } else if (data.type === "setMuted") {
             selfMuted = Boolean(data.muted);
@@ -1192,7 +1277,6 @@
         });
       });
 
-      // Chiamate secondarie dedicate dalla Regia: audio stereo (canzoni/video/altri ospiti) + video Full HD
       peer.on("call", (incomingCall) => {
         if (gen !== connectionGen) {
           incomingCall.close();
@@ -1300,38 +1384,39 @@
       reconnectAttempt = 0;
       selfMuted = true;
       chatMessages = [];
-      chatUnread = 0;
+      unreadPublic = 0;
+      unreadPrivate = 0;
+      unreadPrivateBySender = {};
       chatTargetId = "all";
-      updateUnreadBadge();
-      switchSideTab("participants");
+      hideToast();
+      updateChatNotificationsUi();
+      switchSideTab("participants", false);
 
       rawEnteredName = (nameInput.value || "").trim();
       btnJoin.disabled = true;
-      joinStatus.textContent = "Connessione alla stanza WebRTC HD in corso...";
+      joinStatus.textContent = "Accesso al microfono principale e connessione in corso...";
 
-      // Sblocca entrambi i player audio sul gesto utente (voce Regia + musica/video/altri ospiti)
       remoteAudio.play().catch(() => {});
       remoteMixAudio.play().catch(() => {});
 
       try {
-        await startMicrophone(micSelect.value || "");
+        await startDefaultMicrophone();
       } catch {
         btnJoin.disabled = false;
-        joinStatus.textContent = "Impossibile aprire il microfono scelto: controlla i permessi del browser.";
+        joinStatus.textContent = "Permesso microfono negato: consenti l'accesso al microfono dal browser e riprova.";
         return;
       }
 
       connectToRoom(false);
     });
 
-    btnReenter.addEventListener("click", async () => {
+    btnReenter.addEventListener("click", () => {
       userLeft = false;
       roomClosedByHost = false;
       reconnectAttempt = 0;
       btnJoin.disabled = false;
       leftPanel.classList.add("hidden");
       joinPanel.classList.remove("hidden");
-      await populateMicSelect(micSelect, true);
     });
 
     btnReconnect.addEventListener("click", () => {
@@ -1367,38 +1452,27 @@
 
     btnLeaveTop.addEventListener("click", leaveMeet);
 
-    // Cambio microfono LIVE senza uscire dal Meet
-    btnChangeMic.addEventListener("click", async () => {
-      const opening = liveMicSwitcher.classList.contains("hidden");
-      if (opening) {
-        await populateMicSelect(liveMicSelect, false);
-        liveMicSwitcher.classList.remove("hidden");
+    btnQuickChat.addEventListener("click", () => {
+      switchSideTab("chat", true);
+      chatInput.focus();
+    });
+
+    btnQuickRoster.addEventListener("click", () => {
+      switchSideTab("participants", true);
+    });
+
+    chatToast.addEventListener("click", () => {
+      if (toastReplyTarget && toastReplyTarget !== "all") {
+        openPrivateChatWith(toastReplyTarget);
       } else {
-        liveMicSwitcher.classList.add("hidden");
+        setChatTarget("all");
+        switchSideTab("chat", true);
+        chatInput.focus();
       }
     });
 
-    btnCloseMic.addEventListener("click", () => {
-      liveMicSwitcher.classList.add("hidden");
-    });
-
-    btnApplyMic.addEventListener("click", async () => {
-      const chosenId = liveMicSelect.value || "";
-      btnApplyMic.disabled = true;
-      statusBox.textContent = "Cambio microfono in corso (senza uscire dal Meet)...";
-      try {
-        const label = await startMicrophone(chosenId);
-        liveMicSwitcher.classList.add("hidden");
-        updateMicButton(`Microfono cambiato dal vivo su: ${label}`);
-      } catch {
-        statusBox.textContent = "Impossibile cambiare microfono: resta attivo quello precedente.";
-      } finally {
-        btnApplyMic.disabled = false;
-      }
-    });
-
-    tabParticipants.addEventListener("click", () => switchSideTab("participants"));
-    tabChat.addEventListener("click", () => switchSideTab("chat"));
+    tabParticipants.addEventListener("click", () => switchSideTab("participants", false));
+    tabChat.addEventListener("click", () => switchSideTab("chat", false));
 
     chatTargetSelect.addEventListener("change", () => {
       setChatTarget(chatTargetSelect.value);
@@ -1428,8 +1502,6 @@
         screenWrap.requestFullscreen?.().catch(() => {});
       }
     });
-
-    populateMicSelect(micSelect, true);
   </script>
 </body>
 </html>
