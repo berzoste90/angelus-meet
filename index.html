@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Angelus · Meet HD v2.7</title>
+  <title>Angelus · Meet HD v2.6</title>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <style>
     :root {
@@ -31,6 +31,7 @@
     .meet-shell {
       width: 100%; max-width: 1360px; display: flex; flex-direction: column; gap: 10px;
     }
+    /* Barra rapida sempre in cima: accesso immediato a Chat, Partecipanti e stato */
     .top-quick-bar {
       background: var(--card); border: 1px solid rgba(234, 179, 8, 0.32);
       border-radius: 14px; padding: 10px 12px;
@@ -62,6 +63,7 @@
       display: flex; justify-content: space-between; align-items: center;
       margin-bottom: 10px; gap: 8px; flex-wrap: wrap;
     }
+    /* Compatto quando nessuno condivide, si espande in 16:9 HD appena c'è uno schermo attivo */
     .screen-wrap {
       width: 100%; background: #050811;
       border-radius: 12px; border: 1px solid #243047;
@@ -179,6 +181,7 @@
     .pill.conn-poor { background: rgba(249,115,22,0.24); color: #fdba74; }
     .pill.conn-reconnecting { background: rgba(239,68,68,0.25); color: #fca5a5; }
 
+    /* Banner notifica immediata cliccabile in alto */
     .chat-toast {
       width: 100%; padding: 9px 12px; border-radius: 12px;
       display: flex; justify-content: space-between; align-items: center; gap: 8px;
@@ -193,6 +196,7 @@
       border: 1px solid #38bdf8;
     }
 
+    /* Animazioni brillio: Giallo oro per privati, Azzurro per gruppo */
     @keyframes glowGold {
       0%, 100% {
         box-shadow: 0 0 0 1px rgba(250, 204, 21, 0.85), 0 0 12px rgba(250, 204, 21, 0.7);
@@ -226,6 +230,7 @@
       border-color: #38bdf8 !important;
     }
 
+    /* Chat pubblica e privata */
     .chat-box {
       display: flex; flex-direction: column; gap: 8px;
     }
@@ -282,7 +287,7 @@
   <audio id="remote-mix-audio" autoplay playsinline></audio>
 
   <div id="join-panel" class="join-box">
-    <h1>Angelus · Meet HD <span style="font-size:12px; opacity:0.7;">v2.7</span></h1>
+    <h1>Angelus · Meet HD <span style="font-size:12px; opacity:0.7;">v2.6</span></h1>
     <p>Inserisci il tuo nome per entrare. Il microfono principale del dispositivo verrà collegato automaticamente (mutato all'ingresso).</p>
 
     <div id="room-field-wrap" class="hidden">
@@ -304,6 +309,7 @@
   </div>
 
   <div id="live-panel" class="meet-shell hidden">
+    <!-- Barra superiore rapida sempre visibile: accesso diretto a Chat, Partecipanti e Uscita -->
     <div class="top-quick-bar">
       <div class="top-left">
         <strong style="color:var(--gold); font-size:15px;">Angelus Meet</strong>
@@ -322,6 +328,7 @@
       </div>
     </div>
 
+    <!-- Banner notifica immediato all'arrivo di un messaggio (giallo oro = privato, azzurro = gruppo) -->
     <button id="chat-toast" type="button" class="chat-toast hidden"></button>
 
     <div class="meet-layout">
@@ -367,6 +374,7 @@
           </button>
         </div>
 
+        <!-- Pannello Partecipanti -->
         <div id="panel-participants">
           <div class="roster-header" style="margin-bottom:8px;">
             <span style="font-size:11px; color:var(--muted);">Clicca su un nome per scrivergli in privato</span>
@@ -375,6 +383,7 @@
           <div id="roster-list" class="roster-list"></div>
         </div>
 
+        <!-- Pannello Chat Pubblica + Privata -->
         <div id="panel-chat" class="chat-box hidden">
           <div class="chat-target-row">
             <span style="font-size:11.5px; color:var(--muted); flex-shrink:0;">A:</span>
@@ -422,7 +431,6 @@
       }
     })();
 
-    // Forza usedtx=0 così il flusso audio non si addormenta durante i lunghi silenzi
     function enhanceOpusSdp(sdp, isMusic) {
       try {
         const m = sdp.match(/a=rtpmap:(\d+)\s+opus\/48000\/2/i);
@@ -438,13 +446,15 @@
                 (p) =>
                   p.length > 0 &&
                   !/^usedtx=/i.test(p) &&
-                  !/^useinbandfec=/i.test(p) &&
                   !/^stereo=/i.test(p) &&
                   !/^sprop-stereo=/i.test(p) &&
                   !/^maxaveragebitrate=/i.test(p) &&
                   !/^minptime=/i.test(p)
               );
-            parts.push("usedtx=0", "useinbandfec=1", "minptime=20");
+            if (!parts.some((p) => /^useinbandfec=/i.test(p))) {
+              parts.push("useinbandfec=1");
+            }
+            parts.push("minptime=20");
             if (isMusic) {
               parts.push("stereo=1", "sprop-stereo=1", "maxaveragebitrate=96000");
             } else {
@@ -560,19 +570,6 @@
     let statsTimer = null;
     let statsBusy = false;
 
-    // Watchdog anti-sospensione audio/microfono + Screen Wake Lock
-    let audioWatchdogTimer = null;
-    let watchdogBusy = false;
-    let micMuteWatchdogTimer = null;
-    let recoveringMic = false;
-    let lastMicRecoveryAt = 0;
-    let restartingAudio = false;
-    let lastAudioRestartAt = 0;
-    let prevOutPacketsSent = 0;
-    let outStallTicks = 0;
-    let wakeLockSentinel = null;
-
-    // Unica fonte di verità dello stato Muto: mai resettato o sbloccato automaticamente
     let selfMuted = true;
     let myPeerId = null;
     let isModerator = false;
@@ -595,33 +592,6 @@
     let toastReplyTarget = "all";
 
     const canDisplayShare = Boolean(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
-
-    async function requestWakeLock() {
-      if (!("wakeLock" in navigator) || userLeft || roomClosedByHost) return;
-      try {
-        if (wakeLockSentinel && !wakeLockSentinel.released) return;
-        wakeLockSentinel = await navigator.wakeLock.request("screen");
-        wakeLockSentinel.addEventListener("release", () => {
-          wakeLockSentinel = null;
-        });
-      } catch {}
-    }
-
-    function releaseWakeLock() {
-      if (wakeLockSentinel) {
-        try { wakeLockSentinel.release(); } catch {}
-        wakeLockSentinel = null;
-      }
-    }
-
-    document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible" && !userLeft && !roomClosedByHost && !livePanel.classList.contains("hidden")) {
-        requestWakeLock();
-        if (remoteAudio.srcObject && remoteAudio.paused) remoteAudio.play().catch(() => {});
-        if (remoteMixAudio.srcObject && remoteMixAudio.paused) remoteMixAudio.play().catch(() => {});
-        runAudioHealthCheck().catch(() => {});
-      }
-    });
 
     function hideToast() {
       if (toastTimer) {
@@ -652,6 +622,7 @@
       const hasPrivate = unreadPrivate > 0;
       const hasPublic = unreadPublic > 0;
 
+      // Rimuovi classi brillio precedenti
       tabChat.classList.remove("glow-gold", "glow-blue");
       btnQuickChat.classList.remove("glow-gold", "glow-blue");
 
@@ -874,17 +845,11 @@
       }
     }
 
-    function enforceMicMuteState() {
-      if (micStream) {
-        micStream.getAudioTracks().forEach((t) => {
-          if (t.enabled !== !selfMuted) t.enabled = !selfMuted;
-        });
-      }
-    }
-
     function updateMicButton(customMessage) {
       btnToggle.disabled = false;
-      enforceMicMuteState();
+      if (micStream) {
+        micStream.getAudioTracks().forEach((t) => { t.enabled = !selfMuted; });
+      }
       if (selfMuted) {
         btnToggle.className = "btn-mic-off";
         btnToggle.textContent = "Microfono MUTATO (clicca per attivare)";
@@ -893,7 +858,7 @@
       } else {
         btnToggle.className = "btn-mic-on";
         btnToggle.textContent = "Microfono ATTIVO (clicca per mutare)";
-        statusBox.textContent = customMessage || "Microfono ATTIVO — audio WebRTC HD continuo.";
+        statusBox.textContent = customMessage || "Microfono ATTIVO — audio WebRTC HD in corso.";
       }
     }
 
@@ -957,6 +922,7 @@
 
       rosterList.innerHTML = "";
 
+      // Riga Regia Angelus (brilla in giallo oro se la Regia ti ha scritto in privato)
       const hostUnread = unreadPrivateBySender["host"] || 0;
       const regiaRow = document.createElement("div");
       regiaRow.className = "roster-item" + (hostUnread > 0 ? " glow-gold" : "");
@@ -993,6 +959,7 @@
       regiaRow.appendChild(regiaRight);
       rosterList.appendChild(regiaRow);
 
+      // Partecipanti
       guests.forEach((g) => {
         const isMe = g.id === myPeerId;
         const senderUnread = unreadPrivateBySender[g.id] || 0;
@@ -1069,43 +1036,13 @@
       });
     }
 
-    function clearMicMuteWatchdog() {
-      if (micMuteWatchdogTimer) {
-        clearTimeout(micMuteWatchdogTimer);
-        micMuteWatchdogTimer = null;
+    /** Usa sempre automaticamente il microfono principale del dispositivo (zero selettore manuale) */
+    async function startDefaultMicrophone() {
+      if (micStream) {
+        micStream.getTracks().forEach((t) => t.stop());
+        micStream = null;
       }
-    }
 
-    function bindLocalMicWatchdog(track) {
-      if (!track) return;
-      track.onended = () => {
-        if (userLeft || roomClosedByHost) return;
-        const cur = micStream && micStream.getAudioTracks()[0];
-        if (cur !== track) return;
-        recoverMicrophone("Microfono interrotto dal dispositivo — ripristino automatico...");
-      };
-      // track.muted = muto hardware/OS (NON track.enabled controllato dal tasto Muto)
-      track.onmute = () => {
-        if (userLeft || roomClosedByHost) return;
-        const cur = micStream && micStream.getAudioTracks()[0];
-        if (cur !== track) return;
-        clearMicMuteWatchdog();
-        micMuteWatchdogTimer = setTimeout(() => {
-          micMuteWatchdogTimer = null;
-          if (userLeft || roomClosedByHost) return;
-          const activeTrack = micStream && micStream.getAudioTracks()[0];
-          if (activeTrack === track && (track.muted || track.readyState !== "live")) {
-            recoverMicrophone("Microfono sospeso dal sistema — riaggancio automatico...");
-          }
-        }, 2200);
-      };
-      track.onunmute = () => {
-        const cur = micStream && micStream.getAudioTracks()[0];
-        if (cur === track) clearMicMuteWatchdog();
-      };
-    }
-
-    async function acquireDefaultMicStream() {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,
@@ -1116,251 +1053,9 @@
         },
         video: false
       });
-      // Stato Muto inviolabile: riapplica subito selfMuted PRIMA di collegare la traccia
-      stream.getAudioTracks().forEach((t) => {
-        t.enabled = !selfMuted;
-        bindLocalMicWatchdog(t);
-      });
-      return stream;
-    }
 
-    async function startDefaultMicrophone() {
-      clearMicMuteWatchdog();
-      const old = micStream;
-      micStream = await acquireDefaultMicStream();
-      if (old) old.getTracks().forEach((t) => { t.onended = null; t.onmute = null; t.onunmute = null; t.stop(); });
-    }
-
-    /**
-     * Ripristina dal vivo il microfono senza uscire dal Meet e SENZA mai alterare selfMuted.
-     */
-    async function recoverMicrophone(reason) {
-      if (userLeft || roomClosedByHost || recoveringMic) return;
-      const now = Date.now();
-      if (now - lastMicRecoveryAt < 3500) return;
-
-      recoveringMic = true;
-      lastMicRecoveryAt = now;
-      if (reason && !livePanel.classList.contains("hidden")) {
-        statusBox.textContent = reason;
-      }
-
-      try {
-        const newStream = await acquireDefaultMicStream();
-        const newTrack = newStream.getAudioTracks()[0];
-        if (!newTrack) {
-          newStream.getTracks().forEach((t) => t.stop());
-          return;
-        }
-        // Doppia sicurezza sullo stato muto
-        newTrack.enabled = !selfMuted;
-
-        const oldStream = micStream;
-        micStream = newStream;
-        outStallTicks = 0;
-        prevOutPacketsSent = 0;
-
-        let replaced = false;
-        if (audioCall && audioCall.peerConnection) {
-          const sender = audioCall.peerConnection
-            .getSenders()
-            .find((s) => s.track && s.track.kind === "audio");
-          if (sender) {
-            try {
-              await sender.replaceTrack(newTrack);
-              replaced = true;
-            } catch {}
-          }
-        }
-
-        if (oldStream) {
-          oldStream.getTracks().forEach((t) => {
-            t.onended = null;
-            t.onmute = null;
-            t.onunmute = null;
-            t.stop();
-          });
-        }
-
-        if (!replaced && peer && !peer.destroyed && dataConn && dataConn.open) {
-          await restartAudioCallOnly();
-        } else {
-          updateMicButton();
-        }
-      } catch {
-        // Riprova al prossimo controllo del watchdog
-      } finally {
-        recoveringMic = false;
-      }
-    }
-
-    function openAudioCallToHost(gen) {
-      if (!peer || peer.destroyed || !micStream) return;
-      enforceMicMuteState();
-      prevOutPacketsSent = 0;
-      outStallTicks = 0;
-
-      const call = peer.call(hostRoomId, micStream, {
-        metadata: { kind: "audio" },
-        sdpTransform: (sdp) => enhanceOpusSdp(sdp, false)
-      });
-      audioCall = call;
-
-      call.on("stream", (remoteStream) => {
-        if (gen !== connectionGen || audioCall !== call) return;
-        applyAudioJitterHint(call.peerConnection, 0.06);
-        remoteAudio.srcObject = remoteStream;
-        remoteAudio.muted = false;
-        remoteAudio.play().catch(() => {});
-      });
-
-      call.on("close", () => {
-        if (gen !== connectionGen || audioCall !== call || userLeft || roomClosedByHost) return;
-        audioCall = null;
-        if (dataConn && dataConn.open && peer && !peer.destroyed) {
-          statusBox.textContent = "Riaggancio automatico audio in corso...";
-          restartAudioCallOnly();
-        } else {
-          statusBox.textContent = "Audio WebRTC interrotto — riconnessione in corso...";
-          scheduleReconnect();
-        }
-      });
-
-      call.on("error", () => {
-        if (gen !== connectionGen || audioCall !== call || userLeft || roomClosedByHost) return;
-        if (dataConn && dataConn.open && peer && !peer.destroyed) {
-          restartAudioCallOnly();
-        }
-      });
-    }
-
-    /**
-     * Riavvia SOLO la chiamata audio mantenendo aperta la stanza, la chat e lo stato Muto esatto.
-     */
-    async function restartAudioCallOnly() {
-      if (userLeft || roomClosedByHost || restartingAudio) return;
-      if (!peer || peer.destroyed || !dataConn || !dataConn.open) {
-        scheduleReconnect();
-        return;
-      }
-      const now = Date.now();
-      if (now - lastAudioRestartAt < 4000) return;
-
-      restartingAudio = true;
-      lastAudioRestartAt = now;
-      const gen = connectionGen;
-
-      try {
-        const curTrack = micStream && micStream.getAudioTracks()[0];
-        if (!curTrack || curTrack.readyState !== "live" || curTrack.muted) {
-          await startDefaultMicrophone();
-        }
-        enforceMicMuteState();
-
-        const oldCall = audioCall;
-        audioCall = null;
-        if (oldCall) {
-          try { oldCall.close(); } catch {}
-        }
-
-        if (gen !== connectionGen || userLeft || roomClosedByHost) return;
-        openAudioCallToHost(gen);
-
-        // Risincronizza lo stato Muto corrente con la Regia (mai sblocco involontario)
-        if (dataConn && dataConn.open) {
-          try { dataConn.send({ type: "mute", selfMuted }); } catch {}
-        }
-        updateMicButton();
-      } catch {
-        scheduleReconnect();
-      } finally {
-        restartingAudio = false;
-      }
-    }
-
-    function stopAudioWatchdog() {
-      if (audioWatchdogTimer) {
-        clearInterval(audioWatchdogTimer);
-        audioWatchdogTimer = null;
-      }
-      watchdogBusy = false;
-      prevOutPacketsSent = 0;
-      outStallTicks = 0;
-    }
-
-    /**
-     * Controllo attivo ogni 3s: garantisce che il microfono aperto non muoia mai dopo lunghi silenzi.
-     */
-    async function runAudioHealthCheck() {
-      if (watchdogBusy || userLeft || roomClosedByHost || livePanel.classList.contains("hidden")) return;
-      watchdogBusy = true;
-      try {
-        // 1. Mantieni attivi i player di ascolto se il browser li ha messi in pausa
-        if (remoteAudio.srcObject && remoteAudio.paused) remoteAudio.play().catch(() => {});
-        if (remoteMixAudio.srcObject && remoteMixAudio.paused) remoteMixAudio.play().catch(() => {});
-
-        // 2. Verifica salute della traccia microfono locale
-        const track = micStream && micStream.getAudioTracks()[0];
-        if (!track || track.readyState !== "live" || track.muted) {
-          await recoverMicrophone("Ripristino automatico microfono in corso...");
-          return;
-        }
-        enforceMicMuteState();
-
-        // 3. Verifica connessione audio WebRTC e flusso pacchetti in uscita
-        if (!audioCall || !audioCall.peerConnection) {
-          if (dataConn && dataConn.open) {
-            await restartAudioCallOnly();
-          }
-          return;
-        }
-
-        const pc = audioCall.peerConnection;
-        const ice = pc.iceConnectionState;
-        if (ice === "failed" || ice === "closed") {
-          await restartAudioCallOnly();
-          return;
-        }
-
-        if (ice === "connected" || ice === "completed") {
-          const stats = await pc.getStats();
-          let sent = prevOutPacketsSent;
-          stats.forEach((report) => {
-            if (report.type === "outbound-rtp" && report.kind === "audio") {
-              if (typeof report.packetsSent === "number") sent = report.packetsSent;
-            }
-          });
-
-          // Con microfono aperto e usedtx=0 i pacchetti in uscita devono sempre crescere
-          if (!selfMuted) {
-            if (sent > 0 && sent === prevOutPacketsSent) {
-              outStallTicks++;
-              if (outStallTicks === 2) {
-                await recoverMicrophone("Microfono bloccato nel silenzio — riaggancio automatico...");
-              } else if (outStallTicks >= 4) {
-                outStallTicks = 0;
-                await restartAudioCallOnly();
-              }
-            } else {
-              outStallTicks = 0;
-            }
-          } else {
-            outStallTicks = 0;
-          }
-          prevOutPacketsSent = sent;
-        }
-      } catch {
-        // ignora errori transitori
-      } finally {
-        watchdogBusy = false;
-      }
-    }
-
-    function startAudioWatchdog() {
-      stopAudioWatchdog();
-      audioWatchdogTimer = setInterval(() => {
-        runAudioHealthCheck().catch(() => {});
-      }, 3000);
+      stream.getAudioTracks().forEach((t) => { t.enabled = !selfMuted; });
+      micStream = stream;
     }
 
     function stopScreenShare(notifyHost) {
@@ -1437,7 +1132,6 @@
       connectionGen++;
       stopScreenShare(false);
       stopMicStatsMeter();
-      stopAudioWatchdog();
       hideToast();
       if (roomMixCall) { try { roomMixCall.close(); } catch {} roomMixCall = null; }
       if (stageVideoCall) { try { stageVideoCall.close(); } catch {} stageVideoCall = null; }
@@ -1485,11 +1179,9 @@
           if (gen !== connectionGen) return;
           reconnectAttempt = 0;
           roomClosedByHost = false;
-          // Primo ingresso sempre mutato; su riconnessione mantiene esattamente lo stato precedente
           if (!isReconnect) {
             selfMuted = true;
           }
-          enforceMicMuteState();
           dataConn.send({
             type: "hello",
             clientId: CLIENT_ID,
@@ -1497,10 +1189,26 @@
             selfMuted
           });
 
-          openAudioCallToHost(gen);
+          audioCall = peer.call(hostRoomId, micStream, {
+            metadata: { kind: "audio" },
+            sdpTransform: (sdp) => enhanceOpusSdp(sdp, false)
+          });
+
+          audioCall.on("stream", (remoteStream) => {
+            if (gen !== connectionGen) return;
+            applyAudioJitterHint(audioCall.peerConnection, 0.06);
+            remoteAudio.srcObject = remoteStream;
+            remoteAudio.muted = false;
+            remoteAudio.play().catch(() => {});
+          });
+
+          audioCall.on("close", () => {
+            if (gen !== connectionGen || userLeft || roomClosedByHost) return;
+            statusBox.textContent = "Audio WebRTC interrotto — riconnessione in corso...";
+            scheduleReconnect();
+          });
+
           startMicStatsMeter();
-          startAudioWatchdog();
-          requestWakeLock();
 
           joinPanel.classList.add("hidden");
           leftPanel.classList.add("hidden");
@@ -1514,10 +1222,6 @@
           if (gen !== connectionGen || !data || typeof data !== "object") return;
           if (data.type === "ping") {
             try { dataConn.send({ type: "pong", ts: data.ts || 0 }); } catch {}
-            return;
-          }
-          if (data.type === "restartAudio") {
-            restartAudioCallOnly();
             return;
           }
           if (data.type === "welcome") {
@@ -1556,9 +1260,7 @@
             statusBox.textContent = "La regia ha terminato la tua condivisione.";
           } else if (data.type === "roomClosed") {
             roomClosedByHost = true;
-            releaseWakeLock();
             teardownPeer();
-            clearMicMuteWatchdog();
             if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
             livePanel.classList.add("hidden");
             leftReason.textContent = "La regia ha chiuso il Meet.";
@@ -1657,11 +1359,9 @@
 
     function leaveMeet() {
       userLeft = true;
-      releaseWakeLock();
       if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
       sendLeaveBestEffort();
       teardownPeer();
-      clearMicMuteWatchdog();
       if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
       livePanel.classList.add("hidden");
       joinPanel.classList.add("hidden");
@@ -1732,13 +1432,6 @@
         dataConn.send({ type: "mute", selfMuted });
       }
       updateMicButton();
-      // Se l'utente apre il microfono dopo molto silenzio, verifica subito che la traccia sia viva
-      if (!selfMuted) {
-        const track = micStream && micStream.getAudioTracks()[0];
-        if (!track || track.readyState !== "live" || track.muted) {
-          recoverMicrophone("Attivazione microfono in corso...");
-        }
-      }
     });
 
     btnShareScreen.addEventListener("click", () => {
