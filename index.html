@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Angelus · Meet HD v2.9</title>
+  <title>Angelus · Meet HD v2.9.1</title>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <style>
     :root {
@@ -214,7 +214,7 @@
   <audio id="remote-mix-audio" autoplay playsinline></audio>
 
   <div id="join-panel" class="join-box">
-    <h1>Angelus · Meet HD <span style="font-size:12px; opacity:0.7;">v2.9</span></h1>
+    <h1>Angelus · Meet HD <span style="font-size:12px; opacity:0.7;">v2.9.1</span></h1>
     <p>Inserisci il tuo nome per entrare. Il microfono principale del dispositivo verrà collegato automaticamente (mutato all'ingresso).</p>
 
     <div id="room-field-wrap" class="hidden">
@@ -659,7 +659,6 @@
         return;
       }
 
-      // Mostra il player pulito YouTube al posto dello schermo
       screenVideo.style.display = "none";
       screenPlaceholder.style.display = "none";
       screenWrap.classList.add("has-video");
@@ -702,7 +701,6 @@
               if (targetSec > 1) ev.target.seekTo(targetSec, true);
               if (sharedYtState.playing) {
                 ev.target.playVideo();
-                // Su mobile l'autoplay con audio può essere bloccato dal browser: offriamo il tasto 1-tap
                 setTimeout(() => {
                   if (ytPlayer && sharedYtState && sharedYtState.playing) {
                     const st = ytPlayer.getPlayerState ? ytPlayer.getPlayerState() : 1;
@@ -1404,7 +1402,7 @@
       stopScreenShare(true);
       try {
         screenStream = await navigator.mediaDevices.getDisplayMedia({
-          video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 20, max: 24 } },
+          video: { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 15, max: 15 } },
           audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: 2 }, sampleRate: { ideal: 48000 } },
           systemAudio: "include"
         });
@@ -1412,7 +1410,7 @@
 
       const vTrack = screenStream.getVideoTracks()[0];
       if (!vTrack) { stopScreenShare(false); return; }
-      try { vTrack.contentHint = "motion"; } catch {}
+      try { vTrack.contentHint = "detail"; } catch {}
       vTrack.onended = () => { stopScreenShare(true); statusBox.textContent = "Condivisione schermo interrotta."; };
 
       const hasAudio = screenStream.getAudioTracks().length > 0;
@@ -1422,18 +1420,20 @@
       });
       if (screenCall.peerConnection) {
         const pc = screenCall.peerConnection;
-        pc.onconnectionstatechange = () => {
-          if (pc.connectionState === "connected") {
-            const vSender = pc.getSenders().find((s) => s.track && s.track.kind === "video");
-            if (vSender) {
-              const p = vSender.getParameters();
-              if (!p.encodings || p.encodings.length === 0) p.encodings = [{}];
-              p.encodings[0].maxBitrate = 2_500_000;
-              p.encodings[0].maxFramerate = 20;
-              p.degradationPreference = "maintain-framerate";
-              vSender.setParameters(p).catch(() => {});
-            }
-          }
+        const tuneSender = () => {
+          const vSender = pc.getSenders().find((s) => s.track && s.track.kind === "video");
+          if (!vSender) return;
+          const p = vSender.getParameters();
+          if (!p.encodings || p.encodings.length === 0) p.encodings = [{}];
+          p.encodings[0].maxBitrate = 3_000_000;
+          p.encodings[0].maxFramerate = 15;
+          p.encodings[0].scaleResolutionDownBy = 1;
+          p.degradationPreference = "maintain-resolution";
+          vSender.setParameters(p).catch(() => {});
+        };
+        pc.onconnectionstatechange = () => { if (pc.connectionState === "connected") tuneSender(); };
+        pc.oniceconnectionstatechange = () => {
+          if (pc.iceConnectionState === "connected" || pc.iceConnectionState === "completed") tuneSender();
         };
       }
 
@@ -1441,8 +1441,8 @@
       updateShareButton();
       showScreenVideo(screenStream);
       statusBox.textContent = hasAudio
-        ? "Schermo HD veloce + Audio in trasmissione."
-        : "Schermo HD veloce in trasmissione (senza audio).";
+        ? "Schermo Full HD nitido + Audio in trasmissione."
+        : "Schermo Full HD nitido in trasmissione (senza audio).";
     }
 
     function teardownPeer() {
@@ -1520,7 +1520,6 @@
             return;
           }
           if (data.type === "hostLeft") {
-            // La Regia è uscita senza chiudere definitivamente: resta in attesa del rientro!
             statusBox.textContent = "La Regia si è scollegata temporaneamente — resto in attesa del suo rientro...";
             scheduleReconnect(true);
             return;
