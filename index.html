@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Angelus · Meet HD v2.9.1</title>
+  <title>Angelus · Meet HD v2.9.2</title>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <style>
     :root {
@@ -163,6 +163,7 @@
     }
     .pill.muted { background: rgba(239,68,68,0.22); color: #fca5a5; }
     .pill.live { background: rgba(34,197,94,0.22); color: #4ade80; }
+    .pill.regia { background: rgba(56,189,248,0.24); color: #7dd3fc; }
     .pill.mod { background: rgba(234,179,8,0.24); color: #facc15; }
     .pill.conn-good { background: rgba(34,197,94,0.2); color: #4ade80; }
     .pill.conn-fair { background: rgba(234,179,8,0.22); color: #fde047; }
@@ -214,7 +215,7 @@
   <audio id="remote-mix-audio" autoplay playsinline></audio>
 
   <div id="join-panel" class="join-box">
-    <h1>Angelus · Meet HD <span style="font-size:12px; opacity:0.7;">v2.9.1</span></h1>
+    <h1>Angelus · Meet HD <span style="font-size:12px; opacity:0.7;">v2.9.2</span></h1>
     <p>Inserisci il tuo nome per entrare. Il microfono principale del dispositivo verrà collegato automaticamente (mutato all'ingresso).</p>
 
     <div id="room-field-wrap" class="hidden">
@@ -288,9 +289,7 @@
           <button id="btn-share-screen" class="btn-mute hidden">Condividi Schermo</button>
         </div>
 
-        <!-- Due nuovi layer per i Moderatori (sia da PC sia da telefono) -->
         <div id="mod-media-grid" class="mod-media-grid hidden">
-          <!-- Layer 1: Video YouTube (solo video + audio, link salvabili, torna allo schermo precedente) -->
           <div class="mod-layer">
             <div class="mod-layer-head">
               <span style="color:#fde047;">📺 Video YouTube</span>
@@ -307,7 +306,6 @@
             <div id="mod-yt-saved-list" class="mod-saved-list hidden"></div>
           </div>
 
-          <!-- Layer 2: Carica Canzone (PC e telefono, non cambia lo schermo condiviso) -->
           <div class="mod-layer">
             <div class="mod-layer-head">
               <span id="mod-music-label" style="color:#86efac; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">🎵 Carica Canzone</span>
@@ -515,7 +513,6 @@
     const chatTargetSelect = $("chat-target-select"), btnChatPublic = $("btn-chat-public"), chatMessagesEl = $("chat-messages");
     const chatForm = $("chat-form"), chatInput = $("chat-input");
 
-    // Layer media Moderatori (PC & telefono)
     const modMediaGrid = $("mod-media-grid");
     const modYtUrl = $("mod-yt-url"), modYtTitle = $("mod-yt-title");
     const btnModYtPlay = $("btn-mod-yt-play"), btnModYtSave = $("btn-mod-yt-save"), btnModYtReturn = $("btn-mod-yt-return");
@@ -542,9 +539,9 @@
 
     let activeSideTab = "participants", chatMessages = [], unreadPublic = 0, unreadPrivate = 0;
     let unreadPrivateBySender = {}, chatTargetId = "all", latestGuests = [], latestRosterPayload = null;
+    let latestHostName = "Regia Angelus";
     let toastTimer = null, toastReplyTarget = "all";
 
-    // Stato YouTube condiviso + player IFrame
     let sharedYtState = null, ytPlayer = null, ytLoadedVideoId = "", suppressYtSync = false;
     let modSavedYt = (() => {
       try {
@@ -553,7 +550,6 @@
       } catch { return []; }
     })();
 
-    // Stato Carica Canzone lato Moderatore (Web Audio API: funziona su PC e telefono)
     let modMusicCtx = null, modMusicEl = null, modMusicSrc = null, modMusicGain = null, modMusicDest = null, modMusicObjUrl = null;
     let modMusicTrackName = "", modMusicPlaying = false;
 
@@ -579,8 +575,6 @@
         runAudioHealthCheck().catch(() => {});
       }
     });
-
-    // ==================== LAYER YOUTUBE (Tutti + Controlli Moderatore) ====================
 
     function saveModYtLinks(list) {
       modSavedYt = list;
@@ -743,8 +737,6 @@
       }
     }
 
-    // ==================== LAYER CARICA CANZONE (Moderatore PC & Telefono) ====================
-
     function updateModMusicUi() {
       if (modMusicTrackName) {
         modMusicLabel.textContent = `🎵 ${modMusicTrackName}`;
@@ -841,8 +833,6 @@
       }
     }
 
-    // ==================== CHAT, NOTIFICHE E ROSTER ====================
-
     function hideToast() {
       if (toastTimer) { clearTimeout(toastTimer); toastTimer = null; }
       chatToast.classList.add("hidden");
@@ -850,7 +840,7 @@
 
     function showMessageToast(msg) {
       if (toastTimer) clearTimeout(toastTimer);
-      const sender = msg.fromName || (msg.fromIsHost ? "Regia Angelus" : "Ospite");
+      const sender = msg.fromName || (msg.fromIsHost ? latestHostName : "Ospite");
       const preview = (msg.text || "").slice(0, 70);
       if (msg.isPrivate) {
         toastReplyTarget = msg.fromIsHost ? "host" : msg.fromId;
@@ -948,7 +938,7 @@
       optAll.value = "all"; optAll.textContent = "Tutti (Chat di Gruppo)";
       chatTargetSelect.appendChild(optAll);
       const optHost = document.createElement("option");
-      optHost.value = "host"; optHost.textContent = "Privato: Regia Angelus";
+      optHost.value = "host"; optHost.textContent = `Privato: ${latestHostName} (REGIA)`;
       chatTargetSelect.appendChild(optHost);
 
       let foundPrev = prev === "all" || prev === "host";
@@ -956,7 +946,8 @@
         if (g.id === myPeerId) return;
         const opt = document.createElement("option");
         opt.value = g.id;
-        opt.textContent = `Privato: ${g.name || "Ospite"}${g.isMod ? " (MOD)" : ""}`;
+        const suffix = g.isRegia ? " (REGIA)" : (g.isMod ? " (MOD)" : "");
+        opt.textContent = `Privato: ${g.name || "Ospite"}${suffix}`;
         chatTargetSelect.appendChild(opt);
         if (g.id === prev) foundPrev = true;
       });
@@ -987,7 +978,7 @@
           const senderBtn = document.createElement("button");
           senderBtn.type = "button";
           senderBtn.className = "chat-sender-btn";
-          senderBtn.textContent = m.fromName || (m.fromIsHost ? "Regia Angelus" : "Ospite");
+          senderBtn.textContent = m.fromName || (m.fromIsHost ? latestHostName : "Ospite");
           senderBtn.addEventListener("click", () => openPrivateChatWith(m.fromIsHost ? "host" : m.fromId));
           left.appendChild(senderBtn);
         }
@@ -1102,6 +1093,9 @@
 
     function renderRoster(data) {
       latestRosterPayload = data;
+      latestHostName = (data.hostName || "Regia Angelus").trim() || "Regia Angelus";
+      const hostMuted = Boolean(data.hostMuted);
+      const hostSpeaking = Boolean(data.hostSpeaking);
       const guests = Array.isArray(data.guests) ? data.guests : [];
       latestGuests = guests;
       if (confirmBanId && !guests.some((g) => g.id === confirmBanId)) confirmBanId = null;
@@ -1134,7 +1128,12 @@
       const regiaBtn = document.createElement("button");
       regiaBtn.type = "button"; regiaBtn.className = "roster-left-btn";
       regiaBtn.addEventListener("click", () => openPrivateChatWith("host"));
-      regiaBtn.innerHTML = `<span class="dot speaking"></span><span class="roster-name">Regia Angelus</span>`;
+      const regiaDot = document.createElement("span");
+      regiaDot.className = "dot" + (hostMuted ? " muted" : (hostSpeaking ? " speaking" : ""));
+      const regiaNameEl = document.createElement("span");
+      regiaNameEl.className = "roster-name";
+      regiaNameEl.textContent = latestHostName;
+      regiaBtn.append(regiaDot, regiaNameEl);
       const regiaRight = document.createElement("span");
       regiaRight.className = "roster-right";
       const regiaMsgBtn = document.createElement("button");
@@ -1150,6 +1149,7 @@
 
       guests.forEach((g) => {
         const isMe = g.id === myPeerId;
+        const isCoRegia = Boolean(g.isRegia);
         const senderUnread = unreadPrivateBySender[g.id] || 0;
         const row = document.createElement("div");
         row.className = "roster-item" + (senderUnread > 0 ? " glow-gold" : "");
@@ -1168,7 +1168,11 @@
         const right = document.createElement("span");
         right.className = "roster-right";
 
-        if (g.isMod) {
+        if (isCoRegia) {
+          const rPill = document.createElement("span");
+          rPill.className = "pill regia"; rPill.textContent = "REGIA";
+          right.appendChild(rPill);
+        } else if (g.isMod) {
           const modPill = document.createElement("span");
           modPill.className = "pill mod"; modPill.textContent = "MOD";
           right.appendChild(modPill);
@@ -1187,7 +1191,8 @@
           right.appendChild(msgBtn);
         }
 
-        if (isModerator && !isMe && !g.muted) {
+        // I moderatori non possono mutare o bannare le postazioni REGIA
+        if (isModerator && !isMe && !isCoRegia && !g.muted) {
           const muteBtn = document.createElement("button");
           muteBtn.type = "button"; muteBtn.className = "btn-mute btn-xs"; muteBtn.textContent = "Muta";
           muteBtn.addEventListener("click", () => { if (dataConn && dataConn.open) dataConn.send({ type: "modMute", targetId: g.id }); });
@@ -1199,7 +1204,7 @@
           right.appendChild(pill);
         }
 
-        if (isModerator && !isMe) {
+        if (isModerator && !isMe && !isCoRegia) {
           if (confirmBanId === g.id) {
             const okBtn = document.createElement("button");
             okBtn.type = "button"; okBtn.className = "btn-ban btn-xs"; okBtn.textContent = "Conferma";
@@ -1226,8 +1231,6 @@
         rosterList.appendChild(row);
       });
     }
-
-    // ==================== MICROFONO, WATCHDOG & CONNESSIONE WEBRTC ====================
 
     function clearMicMuteWatchdog() {
       if (micMuteWatchdogTimer) { clearTimeout(micMuteWatchdogTimer); micMuteWatchdogTimer = null; }
@@ -1471,7 +1474,7 @@
       btnReconnect.classList.remove("hidden");
       myConnPill.className = "pill conn-reconnecting";
       myConnPill.textContent = waitHostMode ? "ATTESA REGIA..." : "RICONNESSIONE...";
-      const delay = waitHostMode ? 2800 : Math.min(6000, 2200 + reconnectAttempt * 1000);
+      const delay = waitHostMode ? 2400 : Math.min(6000, 2200 + reconnectAttempt * 1000);
       reconnectAttempt++;
       reconnectTimer = setTimeout(() => {
         reconnectTimer = null;
@@ -1507,6 +1510,18 @@
             try { dataConn.send({ type: "pong", ts: data.ts || 0 }); } catch {}
             return;
           }
+          if (data.type === "kicked") {
+            roomClosedByHost = true;
+            if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+            releaseWakeLock(); teardownPeer(); clearMicMuteWatchdog();
+            if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
+            joinPanel.classList.add("hidden"); livePanel.classList.add("hidden");
+            leftTitle.textContent = "Sei stato espulso"; leftTitle.style.color = "#fdba74";
+            leftReason.textContent = data.reason || "Sei stato espulso dal Meet dalla Regia.";
+            btnReenter.textContent = "Rientra nel Meet";
+            leftPanel.classList.remove("hidden");
+            return;
+          }
           if (data.type === "banned") {
             roomClosedByHost = true; bannedFromRoom = true;
             if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
@@ -1520,7 +1535,7 @@
             return;
           }
           if (data.type === "hostLeft") {
-            statusBox.textContent = "La Regia si è scollegata temporaneamente — resto in attesa del suo rientro...";
+            statusBox.textContent = "Cambio regia o riconnessione temporanea — resto collegato in attesa...";
             scheduleReconnect(true);
             return;
           }
@@ -1559,7 +1574,12 @@
             }
           } else if (data.type === "setMuted") {
             selfMuted = Boolean(data.muted);
-            updateMicButton(selfMuted ? "Il tuo microfono è stato mutato." : "La regia ha riattivato il tuo microfono.");
+            const actor = data.by ? ` da ${data.by}` : "";
+            updateMicButton(
+              selfMuted
+                ? `Il tuo microfono è stato mutato${actor}.`
+                : `Il tuo microfono è stato riattivato${actor}.`
+            );
           } else if (data.type === "stopGuestShare") {
             stopScreenShare(false);
             statusBox.textContent = "La regia ha terminato la tua condivisione.";
@@ -1579,7 +1599,7 @@
 
         dataConn.on("close", () => {
           if (gen !== connectionGen || userLeft || roomClosedByHost || bannedFromRoom) return;
-          statusBox.textContent = "Connessione alla Regia interrotta — resto in attesa di riconnessione...";
+          statusBox.textContent = "Connessione alla Regia interrotta — riconnessione automatica in corso...";
           scheduleReconnect(true);
         });
       });
@@ -1717,7 +1737,6 @@
       btnYtUnmute.classList.add("hidden");
     });
 
-    // Eventi Layer Video YouTube Moderatore
     btnModYtPlay.addEventListener("click", () => startModYouTube(modYtUrl.value, modYtTitle.value));
     btnModYtSave.addEventListener("click", () => {
       const vid = extractYouTubeId(modYtUrl.value);
@@ -1735,7 +1754,6 @@
       if (isModerator && dataConn && dataConn.open) dataConn.send({ type: "modYtStop" });
     });
 
-    // Eventi Layer Carica Canzone Moderatore (PC e telefono)
     btnModMusicLoad.addEventListener("click", () => modMusicFile.click());
     modMusicFile.addEventListener("change", (e) => {
       const f = e.target.files && e.target.files[0];
