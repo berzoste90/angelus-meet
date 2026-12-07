@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Angelus · Meet HD v2.9.3</title>
+  <title>Angelus · Meet HD v2.9.4</title>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <style>
     :root {
@@ -221,12 +221,12 @@
   <audio id="remote-mix-audio" autoplay playsinline></audio>
 
   <div id="join-panel" class="join-box">
-    <h1>Angelus · Meet HD <span style="font-size:12px; opacity:0.7;">v2.9.3</span></h1>
+    <h1>Angelus · Meet HD <span style="font-size:12px; opacity:0.7;">v2.9.4</span></h1>
     <p>Inserisci il tuo nome per entrare. Il microfono principale del dispositivo verrà collegato automaticamente (mutato all'ingresso).</p>
 
     <div id="room-field-wrap" class="hidden">
-      <label for="room-input">Codice Stanza</label>
-      <input id="room-input" type="text" placeholder="es. angelus-123456" />
+      <label for="room-input">Codice Stanza (opzionale — rilevato in automatico dal Link Fisso)</label>
+      <input id="room-input" type="text" placeholder="Lascia vuoto per collegarti subito alla Regia attiva" />
     </div>
 
     <label for="guest-name">Il tuo nome</label>
@@ -395,7 +395,7 @@
       { urls: "stun:stun4.l.google.com:19302" }
     ];
     const MOD_SAVED_YT_KEY = "angelus_mod_saved_yt_v1";
-    const BEACON_SLOTS = 3;
+    const BEACON_SLOTS = 5;
 
     function normalizeBaseUrlForBeacon(raw) {
       let s = (raw || "").trim().toLowerCase();
@@ -1542,45 +1542,92 @@
       scheduleReconnect(true);
     }
 
-    function probeBeaconForActiveHost(gen, activePeer, timeoutMs) {
-      if (!PAGE_BEACON_BASE || !activePeer || activePeer.destroyed) {
-        return Promise.resolve(null);
-      }
+    let activeProbePeer = null;
+
+    function syncBrowserUrlToRoom(code) {
+      if (!code) return;
+      try {
+        const u = new URL(window.location.href);
+        if (u.searchParams.get("room") !== code) {
+          u.searchParams.set("room", code);
+          window.history.replaceState({}, "", u.toString());
+        }
+      } catch {}
+    }
+
+    /**
+     * Usa SEMPRE un Peer completamente ISOLATO dal Peer principale:
+     * così gli errori "peer-unavailable" degli slot liberi del faro NON toccano mai la connessione principale!
+     */
+    function probeBeaconForActiveHost(gen, timeoutMs) {
+      if (!PAGE_BEACON_BASE) return Promise.resolve(null);
+
       return new Promise((resolve) => {
         let done = false;
         const conns = [];
+        let slotTimer = null;
+
+        if (activeProbePeer) {
+          try { activeProbePeer.destroy(); } catch {}
+          activeProbePeer = null;
+        }
+
+        const pPeer = new Peer({ debug: 0, config: { iceServers: ICE_SERVERS } });
+        activeProbePeer = pPeer;
+
         const finish = (val) => {
           if (done) return;
           done = true;
-          clearTimeout(timer);
+          clearTimeout(overallTimer);
+          if (slotTimer) clearTimeout(slotTimer);
           conns.forEach((c) => { try { c.close(); } catch {} });
+          try { pPeer.destroy(); } catch {}
+          if (activeProbePeer === pPeer) activeProbePeer = null;
           resolve(val);
         };
-        const timer = setTimeout(() => finish(null), timeoutMs || 2200);
 
-        for (let s = 0; s < BEACON_SLOTS; s++) {
-          const slotId = `${PAGE_BEACON_BASE}-s${s}`;
-          try {
-            const c = activePeer.connect(slotId, { reliable: true });
-            conns.push(c);
-            c.on("data", (raw) => {
-              if (done || gen !== connectionGen || !raw || typeof raw !== "object") return;
-              if (raw.type === "beaconInfo" && raw.activePeerId) {
-                finish({
-                  activePeerId: String(raw.activePeerId),
-                  roomCode: String(raw.roomCode || raw.activePeerId),
-                  hostName: String(raw.hostName || "Regia Angelus")
-                });
-              }
-            });
-          } catch {}
-        }
+        const overallTimer = setTimeout(() => finish(null), (timeoutMs || 4200) + 1500);
+
+        pPeer.on("open", () => {
+          if (done || gen !== connectionGen || userLeft || roomClosedByHost || bannedFromRoom) {
+            finish(null);
+            return;
+          }
+          slotTimer = setTimeout(() => finish(null), timeoutMs || 4200);
+
+          for (let s = 0; s < BEACON_SLOTS; s++) {
+            const slotId = `${PAGE_BEACON_BASE}-s${s}`;
+            try {
+              const c = pPeer.connect(slotId, { reliable: true });
+              conns.push(c);
+              c.on("open", () => {
+                if (done) return;
+                try { c.send({ type: "probe" }); } catch {}
+              });
+              c.on("data", (raw) => {
+                if (done || gen !== connectionGen || !raw || typeof raw !== "object") return;
+                if (raw.type === "beaconInfo" && raw.activePeerId) {
+                  finish({
+                    activePeerId: String(raw.activePeerId),
+                    roomCode: String(raw.roomCode || raw.activePeerId),
+                    hostName: String(raw.hostName || "Regia Angelus")
+                  });
+                }
+              });
+            } catch {}
+          }
+        });
+
+        pPeer.on("error", () => {
+          // Gli errori degli slot liberi restano confinati qui e vengono ignorati senza interrompere la ricerca!
+        });
       });
     }
 
     function teardownPeer() {
       connectionGen++;
       if (connectOpenTimer) { clearTimeout(connectOpenTimer); connectOpenTimer = null; }
+      if (activeProbePeer) { try { activeProbePeer.destroy(); } catch {} activeProbePeer = null; }
       stopHostHeartbeat();
       stopScreenShare(false);
       stopModMusicLocal(false);
@@ -1609,7 +1656,8 @@
       btnReconnect.classList.remove("hidden");
       myConnPill.className = "pill conn-reconnecting";
       myConnPill.textContent = waitHostMode ? "ATTESA REGIA..." : "RICONNESSIONE...";
-      const delay = waitHostMode ? 2400 : Math.min(5000, 2000 + reconnectAttempt * 800);
+      const jitter = Math.floor(Math.random() * 1200);
+      const delay = (waitHostMode ? 2200 : Math.min(4500, 1800 + reconnectAttempt * 600)) + jitter;
       reconnectAttempt++;
       reconnectTimer = setTimeout(() => {
         reconnectTimer = null;
@@ -1617,36 +1665,78 @@
       }, delay);
     }
 
-    function connectToRoom(isReconnect) {
+    async function connectToRoom(isReconnect) {
       if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
       teardownPeer();
       const gen = connectionGen;
+
       if (!isReconnect) {
         hideReconnectNotice();
         activeTargetPeerId = hostRoomId;
+      } else {
+        const attemptLabel = reconnectAttempt > 0 ? ` (tentativo ${reconnectAttempt})` : "";
+        if (!livePanel.classList.contains("hidden")) {
+          showReconnectNotice(`Attendi riconnessione automatica al nuovo link della Regia...${attemptLabel}`);
+        } else {
+          joinStatus.textContent = `Ricerca Regia attiva dal Link Fisso...${attemptLabel}`;
+        }
+      }
+
+      // 1. Prende SEMPRE il Link Fisso come base: cerca prima la Regia attiva sul faro del Link Fisso
+      //    (sia al rientro automatico, sia quando si entra direttamente dal Link Fisso senza codice stanza!)
+      let beaconFound = null;
+      if (PAGE_BEACON_BASE && (isReconnect || !hostRoomId)) {
+        beaconFound = await probeBeaconForActiveHost(gen, 3800);
+        if (gen !== connectionGen || userLeft || roomClosedByHost || bannedFromRoom) return;
+        if (beaconFound && beaconFound.activePeerId) {
+          activeTargetPeerId = beaconFound.activePeerId;
+          if (beaconFound.roomCode) {
+            hostRoomId = beaconFound.roomCode;
+            syncBrowserUrlToRoom(hostRoomId);
+          }
+        }
+      }
+
+      const initialTarget = (activeTargetPeerId || hostRoomId || "").trim();
+      if (!initialTarget) {
+        if (livePanel.classList.contains("hidden")) {
+          joinStatus.textContent = "Nessuna Regia attiva al momento sul Link Fisso. Riprovo automaticamente...";
+          btnJoin.disabled = false;
+        } else {
+          showReconnectNotice("Attendi riconnessione: appena la Regia apre il nuovo Meet ti riagganci in automatico...");
+        }
+        scheduleReconnect(true);
+        return;
       }
 
       peer = new Peer({ debug: 0, config: { iceServers: ICE_SERVERS } });
-      let beaconFallbackTried = false;
+      let fallbackProbeDone = Boolean(beaconFound);
 
-      const tryBeaconRedirectOrSchedule = async (waitMsg) => {
+      const handleTargetUnavailable = async (waitMsg) => {
         if (gen !== connectionGen || userLeft || roomClosedByHost || bannedFromRoom) return;
-        if (!beaconFallbackTried && PAGE_BEACON_BASE && peer && !peer.destroyed) {
-          beaconFallbackTried = true;
-          const found = await probeBeaconForActiveHost(gen, peer, 2200);
+        if (connectOpenTimer) { clearTimeout(connectOpenTimer); connectOpenTimer = null; }
+
+        // Se il primo ingresso con ?room=VECCHIO non risponde, interroga il Link Fisso per passare al link nuovo!
+        if (!fallbackProbeDone && PAGE_BEACON_BASE) {
+          fallbackProbeDone = true;
+          const discovered = await probeBeaconForActiveHost(gen, 3800);
           if (gen !== connectionGen || userLeft || roomClosedByHost || bannedFromRoom) return;
-          if (found && found.activePeerId && found.activePeerId !== activeTargetPeerId) {
-            activeTargetPeerId = found.activePeerId;
-            if (found.roomCode) hostRoomId = found.roomCode;
+          if (discovered && discovered.activePeerId && discovered.activePeerId !== activeTargetPeerId) {
+            activeTargetPeerId = discovered.activePeerId;
+            if (discovered.roomCode) {
+              hostRoomId = discovered.roomCode;
+              syncBrowserUrlToRoom(hostRoomId);
+            }
             openDataConnectionToTarget(activeTargetPeerId);
             return;
           }
         }
+
         if (livePanel.classList.contains("hidden")) {
           joinStatus.textContent = waitMsg || "La stanza non è ancora aperta dalla Regia. Riprovo automaticamente...";
           btnJoin.disabled = false;
         } else {
-          showReconnectNotice(waitMsg || "Attendi riconnessione: appena la Regia rientra o apre il nuovo Meet ti riagganci in automatico...");
+          showReconnectNotice(waitMsg || "Attendi riconnessione: appena la Regia riapre il Meet ti riagganci in automatico...");
         }
         scheduleReconnect(true);
       };
@@ -1661,18 +1751,19 @@
         dataConn = conn;
         let connOpened = false;
 
-        // Timeout apertura 4s: evita che peer.connect resti appeso all'infinito su un ID zombie!
+        // Timeout apertura 5s: non resta mai bloccato su un vecchio ID dopo un crash
         connectOpenTimer = setTimeout(() => {
           connectOpenTimer = null;
           if (gen !== connectionGen || connOpened || dataConn !== conn) return;
           try { conn.close(); } catch {}
-          tryBeaconRedirectOrSchedule("Attendi riconnessione: ricerca Regia attiva in corso...");
-        }, 4000);
+          handleTargetUnavailable("Attendi riconnessione: ricerca nuova Regia attiva dal Link Fisso...");
+        }, 5000);
 
         conn.on("open", () => {
           if (gen !== connectionGen || dataConn !== conn) return;
           connOpened = true;
           if (connectOpenTimer) { clearTimeout(connectOpenTimer); connectOpenTimer = null; }
+          if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
           lastHostSeen = Date.now();
           reconnectAttempt = 0;
           roomClosedByHost = false;
@@ -1713,7 +1804,7 @@
             return;
           }
           if (data.type === "hostLeft") {
-            handleHostDisconnected("Cambio regia o riconnessione temporanea — Attendi riconnessione automatica...");
+            handleHostDisconnected("Cambio regia o riavvio temporaneo — Attendi riconnessione automatica...");
             return;
           }
           if (data.type === "restartAudio") { restartAudioCallOnly(); return; }
@@ -1721,8 +1812,12 @@
           if (data.type === "musicStatus") { applyMusicBanner(data.status || null); return; }
           if (data.type === "stopModMusic") { stopModMusicLocal(false); return; }
           if (data.type === "welcome") {
+            if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
             myPeerId = data.peerId || myPeerId;
-            if (data.roomCode) hostRoomId = data.roomCode;
+            if (data.roomCode) {
+              hostRoomId = data.roomCode;
+              syncBrowserUrlToRoom(hostRoomId);
+            }
             isModerator = Boolean(data.isMod);
             hideReconnectNotice();
             applyRoleUi();
@@ -1782,32 +1877,17 @@
           if (gen !== connectionGen || dataConn !== conn || userLeft || roomClosedByHost || bannedFromRoom) return;
           if (connectOpenTimer) { clearTimeout(connectOpenTimer); connectOpenTimer = null; }
           if (!connOpened) {
-            tryBeaconRedirectOrSchedule("Attendi riconnessione: ricerca Regia attiva in corso...");
+            handleTargetUnavailable("Attendi riconnessione: ricerca nuova Regia attiva dal Link Fisso...");
           } else {
             handleHostDisconnected("Connessione con la Regia interrotta — Attendi riconnessione automatica...");
           }
         });
       };
 
-      peer.on("open", async (id) => {
+      peer.on("open", (id) => {
         if (gen !== connectionGen) return;
         myPeerId = id;
-
-        // In riconnessione automatica interroghiamo subito il faro (beacon) del Link Fisso:
-        // così se è subentrata un'altra Regia o la Regia ha riaperto con un NUOVO link, ci riagganciamo subito!
-        if (isReconnect && PAGE_BEACON_BASE) {
-          beaconFallbackTried = true;
-          const found = await probeBeaconForActiveHost(gen, peer, 2000);
-          if (gen !== connectionGen || userLeft || roomClosedByHost || bannedFromRoom) return;
-          if (found && found.activePeerId) {
-            activeTargetPeerId = found.activePeerId;
-            if (found.roomCode) hostRoomId = found.roomCode;
-            openDataConnectionToTarget(activeTargetPeerId);
-            return;
-          }
-        }
-
-        openDataConnectionToTarget(activeTargetPeerId || hostRoomId);
+        openDataConnectionToTarget(initialTarget);
       });
 
       peer.on("call", (incomingCall) => {
@@ -1853,13 +1933,11 @@
         if (gen !== connectionGen || userLeft || roomClosedByHost || bannedFromRoom) return;
         const t = err && err.type ? err.type : "";
         if (t === "peer-unavailable") {
-          // Ignora gli errori peer-unavailable dei singoli slot beacon liberi se siamo già connessi
           if (dataConn && dataConn.open) return;
-          if (connectOpenTimer) { clearTimeout(connectOpenTimer); connectOpenTimer = null; }
-          tryBeaconRedirectOrSchedule(
+          handleTargetUnavailable(
             livePanel.classList.contains("hidden")
               ? "La stanza non è ancora aperta dalla Regia. Riprovo automaticamente..."
-              : "Attendi riconnessione: in attesa che la Regia rientri o apra il nuovo Meet..."
+              : "Attendi riconnessione: appena la Regia apre il nuovo Meet ti riagganci in automatico..."
           );
         } else if (!dataConn || !dataConn.open) {
           scheduleReconnect(false);
@@ -1890,8 +1968,8 @@
     window.addEventListener("beforeunload", sendLeaveBestEffort);
 
     btnJoin.addEventListener("click", async () => {
-      hostRoomId = (urlRoom || roomInput.value || "").trim();
-      if (!hostRoomId) { joinStatus.textContent = "Inserisci il codice stanza o apri il link completo."; return; }
+      hostRoomId = (roomInput.value || urlRoom || "").trim();
+      if (!hostRoomId && !PAGE_BEACON_BASE) { joinStatus.textContent = "Inserisci il codice stanza o apri il link completo."; return; }
       userLeft = false; roomClosedByHost = false; bannedFromRoom = false; confirmBanId = null;
       reconnectAttempt = 0; selfMuted = true; chatMessages = [];
       unreadPublic = 0; unreadPrivate = 0; unreadPrivateBySender = {}; chatTargetId = "all";
